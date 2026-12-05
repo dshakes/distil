@@ -1,14 +1,13 @@
 {
-  "generated_ts": 1796355241,
+  "generated_ts": 1796468969,
   "installs": {
     "census_total": 3,
     "active_7d": 0,
-    "active_30d": 2,
+    "active_30d": 1,
     "contributing_7d": 0,
     "contributing_30d": 1,
     "by_version": {
-      "1.53.0rc1": 1,
-      "1.59.0": 1
+      "1.53.0rc1": 1
     }
   },
   "savings": {
@@ -251,28 +250,28 @@
     }
   },
   "channels": {
-    "pypi_downloads_month": 1136,
-    "pypi_downloads_week": 104,
+    "pypi_downloads_month": 1127,
+    "pypi_downloads_week": 106,
     "github_stars": 21,
-    "clones_uniques_14d": 492,
+    "clones_uniques_14d": 520,
     "docker_pulls": null
   },
   "pypi_detail": {
-    "real_os_30d": 116,
-    "real_os_7d": 22,
-    "bots_30d": 1020,
+    "real_os_30d": 115,
+    "real_os_7d": 25,
+    "bots_30d": 1012,
     "by_system_30d": {
-      "Darwin": 6,
-      "Linux": 109,
-      "Windows": 1,
-      "null": 1020
+      "Darwin": 5,
+      "Linux": 108,
+      "Windows": 2,
+      "null": 1012
     },
     "by_python_30d": {
-      "3.10": 3,
-      "3.11": 37,
+      "3.10": 2,
+      "3.11": 36,
       "3.12": 47,
       "3.13": 13,
-      "3.14": 11,
+      "3.14": 12,
       "3.15": 4,
       "3.9": 1
     }
