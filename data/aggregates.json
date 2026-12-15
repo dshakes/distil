@@ -1,5 +1,5 @@
 {
-  "generated_ts": 1797372458,
+  "generated_ts": 1797377058,
   "installs": {
     "census_total": 3,
     "active_7d": 1,
@@ -11,15 +11,15 @@
     }
   },
   "savings": {
-    "tokens": 8765140084,
+    "tokens": 8782694139,
     "dollars": 0.0,
-    "dollars_notional": 37560.17,
+    "dollars_notional": 37636.95,
     "instances": 3,
     "contributing": 1,
-    "as_of_ts": 1797206030,
-    "rate_per_sec": 296.83,
-    "total_runs": 98493,
-    "avg_per_run": 88993,
+    "as_of_ts": 1797377047,
+    "rate_per_sec": 102.65,
+    "total_runs": 98656,
+    "avg_per_run": 89023,
     "history": [
       {
         "ts": 1784522481,
@@ -220,18 +220,22 @@
       {
         "ts": 1797206030,
         "tokens": 8765140084
+      },
+      {
+        "ts": 1797377047,
+        "tokens": 8782694139
       }
     ]
   },
   "equivalence": {
-    "pct": 96.13,
-    "shadowed": 4995
+    "pct": 96.17,
+    "shadowed": 5010
   },
   "usage": {
     "by_model": {
-      "claude-opus-5-5": 3500545749,
+      "claude-opus-5-5": 3512895708,
       "claude-opus-5": 2124235994,
-      "claude-sonnet-5-5": 1091063613,
+      "claude-sonnet-5-5": 1097075547,
       "claude-sonnet-4-6": 781329934,
       "claude-opus-4-8": 543359320
     },
@@ -243,14 +247,14 @@
       "claude": 3
     },
     "surfaces": {
-      "wrap": 287739,
+      "wrap": 288379,
       "proxy": 49374
     },
     "shapes": {
-      "anthropic": 337113
+      "anthropic": 337753
     },
     "modes": {
-      "interactive": 8
+      "interactive": 14
     }
   },
   "channels": {
