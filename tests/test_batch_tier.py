@@ -153,3 +153,29 @@ def test_cost_is_tagged_by_tier() -> None:
     assert rt > 0
     assert mme.cost_usd("claude-sonnet-5-5", u, "batch") == pytest.approx(rt * 0.5)
     assert mme.cost_usd("claude-sonnet-5-5", u, "realtime") == rt
+
+
+def test_unbilled_rejections_do_not_spend_the_budget():
+    """A model that 400s forced tool_choice gets every first-pass request rejected and
+    resubmitted as auto; the nightly counted both and died at 792/450 for 36 days (#256)."""
+    from distil.replay.prompts import canonical
+    from distil.trajectory import Block, Kind, Stability
+
+    class RejectsForced(FakeBatches):
+        def results(self, bid):
+            for r in self.created[int(bid[1:]) - 1]:
+                if r["params"]["tool_choice"]["type"] == "tool":
+                    err = NS(type="invalid_request_error", message="tool_choice not supported")
+                    res = NS(type="errored", error=NS(error=err))
+                else:
+                    msg = NS(content=[NS(type="tool_use", input={"action": "a", "target": "t"})])
+                    res = NS(type="succeeded", message=msg)
+                yield NS(custom_id=r["custom_id"], result=res)
+
+    fb = RejectsForced()
+    runner = AnthropicRunner(model="m", effort=None, samples=3)
+    blocks = [Block("b0", Kind.USER, "refund order o1", Stability.VOLATILE, True)]
+    client = _batch_client(fb, max_requests=3)
+    out = client.run_all({"k": lambda c: setattr(runner, "_client", c) or runner.decide(blocks)})
+    assert out["k"] == canonical("a", "t")
+    assert [len(b) for b in fb.created] == [3, 3] and client.submitted == 3
