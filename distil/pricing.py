@@ -88,12 +88,15 @@ class Pricing:
 
 
 # Public list prices (USD / Mtok), current Claude model IDs. VERIFY before billing use.
-# Checked against https://platform.claude.com/docs/en/about-claude/pricing on 2026-10-11.
+# Checked against https://platform.claude.com/docs/en/about-claude/pricing on 2026-12-15.
 # Newer models whose cache hit is NOT 0.1x carry their own multiplier: Opus 5.5 and Sonnet 5.5 read
 # at 0.05x and Fable 5.1 at 0.025x; without a row they would resolve, through the
 # prefix fallback, to the older model's price.
 CATALOG: dict[str, Pricing] = {
+    "claude-fable-5-2": Pricing("claude-fable-5-2", 8.0, 40.0, cache_read_mult=0.025),
+    "claude-mythos-5-2": Pricing("claude-mythos-5-2", 8.0, 40.0, cache_read_mult=0.025),
     "claude-fable-5-1": Pricing("claude-fable-5-1", 10.0, 50.0, cache_read_mult=0.025),
+    "claude-mythos-5-1": Pricing("claude-mythos-5-1", 10.0, 50.0, cache_read_mult=0.025),
     "claude-fable-5": Pricing("claude-fable-5", 10.0, 50.0),
     "claude-opus-5-5": Pricing("claude-opus-5-5", 4.0, 20.0, cache_read_mult=0.05),
     "claude-opus-5": Pricing("claude-opus-5", 5.0, 25.0),
@@ -228,4 +231,8 @@ def resolve(model_id: str | None) -> Pricing | None:
     for name, price in CATALOG.items():
         if mid.startswith(name + "-") and (best is None or len(name) > len(best.name)):
             best = price
+    # ``claude-fable-5-2`` is a new model, not a snapshot of ``claude-fable-5``: it shipped
+    # 20% cheaper with a 4x cheaper cache read and was billed at the old row for a month.
+    if best and re.match(r"\d{1,2}(?:-|$)", mid[len(best.name) + 1 :]):
+        return None
     return best

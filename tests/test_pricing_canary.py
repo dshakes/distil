@@ -83,10 +83,11 @@ def test_table_rows_are_self_consistent() -> None:
             assert 0 < p.cache_read_mult <= 1.0
             assert p.cache_write_mult == p.cache_write_1h_mult in (1.0, 1.25)
             continue
-        # Opus 5.5, Sonnet 5.5 and Fable 5.1 publish a cheaper cache hit; every other row is 0.1x.
-        read = {"claude-opus-5-5": 0.05, "claude-sonnet-5-5": 0.05, "claude-fable-5-1": 0.025}.get(
-            key, pricing.CACHE_READ_MULT
-        )
+        # Opus 5.5, Sonnet 5.5 and the 5.1+ Fable/Mythos rows publish a cheaper cache hit;
+        # every other row is 0.1x.
+        cheap = ("claude-fable-5-", "claude-mythos-5-")
+        read = 0.025 if key.startswith(cheap) else pricing.CACHE_READ_MULT
+        read = {"claude-opus-5-5": 0.05, "claude-sonnet-5-5": 0.05}.get(key, read)
         assert (p.cache_read_mult, p.cache_write_mult, p.cache_write_1h_mult) == (
             read,
             pricing.CACHE_WRITE_5M_MULT,
@@ -94,6 +95,17 @@ def test_table_rows_are_self_consistent() -> None:
         )
     assert pricing.DEFAULT_MODEL in pricing.CATALOG
     assert not set(pricing.UNPRICED) & set(pricing.CATALOG)
+
+
+def test_a_new_minor_version_is_not_priced_as_its_predecessor() -> None:
+    """claude-fable-5-2 resolved to claude-fable-5 ($10/$50, 0.1x read) instead of its own
+    $8/$40 at 0.025x for a month. An unlisted minor is unknown; a dated snapshot is not."""
+    p = pricing.resolve("claude-fable-5-2")
+    assert p and (p.input_per_mtok, p.output_per_mtok, p.cache_read_mult) == (8.0, 40.0, 0.025)
+    assert pricing.resolve("claude-mythos-5-2-20261109").name == "claude-mythos-5-2"
+    assert pricing.resolve("claude-fable-5-3") is None
+    assert pricing.resolve("claude-opus-5-6-20270101") is None
+    assert pricing.resolve("claude-haiku-4-5-20251001").name == "claude-haiku-4-5"
 
 
 @pytest.mark.parametrize(
