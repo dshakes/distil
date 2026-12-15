@@ -349,5 +349,9 @@ class BatchClient:
         for e in batches.results(b.id):
             r = e.result
             self.results[e.custom_id] = r.message if r.type == "succeeded" else BatchError(r)
+            # The budget is a spend ceiling and a request that did not succeed is not
+            # billed. Without this, a model that 400s forced tool_choice has its whole
+            # first pass counted twice (once rejected, once resubmitted as auto).
+            self.submitted -= r.type != "succeeded"
         if missing := self.pending.keys() - self.results.keys():
             raise SystemExit(f"distil: batch {b.id} returned no result for {len(missing)} requests")
