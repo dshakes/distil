@@ -728,7 +728,9 @@ class DriftGuard:
             return
         finally:
             self._cert_at = time.monotonic()
-        if why != self.uncertified:
+        # Only a change of state is news. The reason carries live counts (n, the
+        # bound), so comparing the text re-announced the same hold every hour.
+        if bool(why) != bool(self.uncertified):
             log.warning(
                 "distil drift guard: %s",
                 f"lossy compression not certified ({why}) — serving lossless-only"

@@ -596,7 +596,7 @@ holdout A/B savings measurement (deterministic partition + bootstrap CI)
         <tr><th scope="row"><code>DISTIL_MCP_TIMEOUT</code></th><td>600</td><td>Seconds to wait on a proxied MCP server.</td></tr>
         <tr><th scope="row"><code>DISTIL_WORKER_READY_TIMEOUT</code></th><td>30</td><td>Seconds the hot-swap supervisor waits for a replacement worker before rolling back.</td></tr>
         <tr><th scope="row"><code>DISTIL_DRAIN_BUDGET_S</code></th><td>300</td><td>Seconds a retiring worker may drain in-flight requests during a hot swap.</td></tr>
-        <tr><th scope="row"><code>DISTIL_DEBUG</code></th><td>unset</td><td>Set to 1 to write swallowed (fail-open) exceptions to stderr.</td></tr>
+        <tr><th scope="row"><code>DISTIL_DEBUG</code></th><td>unset</td><td>Set to 1 to write swallowed (fail-open) exceptions to stderr. Under `distil wrap` it also keeps distil's output live in the terminal (the default holds it until the agent exits).</td></tr>
         <tr><th scope="row"><code>DISTIL_LOG_LEVEL</code></th><td>unset</td><td>DEBUG, INFO, ... for the same log; DISTIL_DEBUG=1 is DEBUG.</td></tr>
         <tr><th scope="row"><code>DISTIL_STATUSLINE</code></th><td>full</td><td>minimal, lite or compact selects the two-fact status line.</td></tr>
         <tr><th scope="row"><code>DISTIL_IGNORE_SETTINGS_PRECEDENCE</code></th><td>unset</td><td>Set to skip the settings-precedence check in `distil wrap`.</td></tr>

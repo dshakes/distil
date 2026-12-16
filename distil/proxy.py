@@ -2482,6 +2482,34 @@ def _render_base_template(template: str, base: str) -> str:
     return _BASE_TOKEN.sub(lambda _: base, template)
 
 
+def _replay_session_log(fh: Any, pos: int, seen: set[bytes]) -> int:
+    """Write what the session log gained since ``pos`` to stderr; return the new
+    position. Each distinct line once per session (``seen``): a guard that
+    re-warns hourly, or a swapped-in worker repeating its startup notice, said it once."""
+    if fh is None:
+        return pos
+    import sys
+
+    try:
+        # Read by offset where the platform can (the wrap and its workers share
+        # one file position, and a worker may be mid-write). Windows has no
+        # pread, and no workers: it only reads after the child has exited.
+        fd, size = fh.fileno(), os.fstat(fh.fileno()).st_size
+        if hasattr(os, "pread"):
+            data = os.pread(fd, size - pos, pos)
+        else:
+            os.lseek(fd, pos, os.SEEK_SET)
+            data = os.read(fd, size - pos)
+        for line in data.splitlines():
+            if line.strip() and line not in seen:
+                seen.add(line)
+                print(line.decode("utf-8", "replace"), file=sys.stderr)
+        return pos + len(data)
+    except Exception:  # noqa: BLE001 — a notice must never break the wrap
+        log.debug("session log replay failed", exc_info=True)
+        return pos
+
+
 def wrap_run(
     command: list[str],
     *,
@@ -2642,6 +2670,23 @@ def wrap_run(
     # fresh worker (new code, same port) without touching the agent. Windows
     # and DISTIL_HOT_SWAP=0 keep the historical in-thread proxy; a supervisor
     # start failure falls back to it too — the feature can never cost a session.
+    # While the agent runs, its terminal is its own. Anything distil writes there
+    # (a drift-guard warning, the hot-swap notice, a fresh worker's startup lines)
+    # lands inside a TUI's input box, or corrupts piped output. So for the life of
+    # the child, this process and every proxy worker write to a session log
+    # instead, and it is replayed on stderr once the child has exited.
+    # DISTIL_DEBUG / DISTIL_LOG_LEVEL ask to watch live, so they keep the terminal.
+    session_log = None
+    if not (os.environ.get("DISTIL_DEBUG") or os.environ.get("DISTIL_LOG_LEVEL")):
+        import tempfile
+
+        try:
+            session_log = tempfile.TemporaryFile()
+        except OSError:
+            session_log = None  # no temp dir: the old behaviour beats no session
+    session_log_pos = 0
+    session_log_seen: set[bytes] = set()
+
     supervisor = None
     if os.name == "posix" and os.environ.get("DISTIL_HOT_SWAP", "1") != "0":
         from .hotswap import ProxySupervisor, WorkerConfig
@@ -2664,8 +2709,12 @@ def wrap_run(
                     arm=_ab.arm,
                 ),
                 host=host,
+                stderr=session_log.fileno() if session_log is not None else None,
             )
             supervisor.start()
+            # The first worker's startup notices are meant to be read, and the
+            # agent has not started yet: show them now.
+            session_log_pos = _replay_session_log(session_log, session_log_pos, session_log_seen)
         except Exception:  # noqa: BLE001 — fall back rather than lose the session
             log.warning("hot-swap supervisor failed; using in-thread proxy", exc_info=True)
             supervisor = None
@@ -2791,6 +2840,7 @@ def wrap_run(
     _config_cm: contextlib.AbstractContextManager[list[str]] | None = None
 
     code = 0
+    _child_fds: tuple[int, int] | None = None
     proc_holder: list = []
     _install_sigterm_flush(proc_holder)
     # Ctrl+C belongs to the child. The terminal delivers SIGINT to the whole
@@ -2853,11 +2903,25 @@ def wrap_run(
         # finds the child: the handler no-ops on the None placeholder, then the
         # single-statement store binds the real proc as tightly as possible.
         proc_holder.append(None)
+        if session_log is not None:
+            # Hand the child the real stdout/stderr, then point this process's
+            # own at the session log until the child is gone.
+            try:
+                sys.stdout.flush()
+                sys.stderr.flush()
+                _held = (os.dup(1), os.dup(2))
+                os.dup2(session_log.fileno(), 1)
+                os.dup2(session_log.fileno(), 2)
+                _child_fds = _held
+            except (OSError, ValueError):
+                _child_fds = None  # a closed stdout/stderr: run as before, never lose the session
         proc_holder[0] = proc = subprocess.Popen(
             [*command[:1], *config_argv, *command[1:]]
             if isinstance(config_argv, config_wrap.LeadingArgs)
             else [*command, *config_argv],
             env=child_env,
+            stdout=_child_fds[0] if _child_fds else None,
+            stderr=_child_fds[1] if _child_fds else None,
         )
         code = proc.wait()
     except FileNotFoundError:
@@ -2879,6 +2943,14 @@ def wrap_run(
             if savings is not None:
                 savings.flush()  # SIGTERM lands here too — no savings are ever dropped
             server.server_close()
+        if _child_fds is not None:
+            # The child is gone (and the workers with it): take the terminal back.
+            sys.stdout.flush()
+            sys.stderr.flush()
+            os.dup2(_child_fds[0], 1)
+            os.dup2(_child_fds[1], 2)
+            os.close(_child_fds[0])
+            os.close(_child_fds[1])
         if _saved_tty is not None:
             # Restore the terminal even if the child died mid-raw-mode. TCSADRAIN
             # waits for pending output to flush first.
@@ -2899,6 +2971,10 @@ def wrap_run(
                 )
             except Exception:  # noqa: BLE001 — best-effort; child may have closed the tty
                 pass
+        # Whatever distil had to say during the session, now that it is safe to say.
+        _replay_session_log(session_log, session_log_pos, session_log_seen)
+        if session_log is not None:
+            session_log.close()
 
     # Post-mortem breadcrumb: how the child ended. A silent agent quit (e.g. a
     # runtime OOM abort) is undiagnosable after the fact — the wrap is the only

@@ -7,6 +7,18 @@ Entries are short Added/Changed/Fixed bullets; long-form write-ups live on the b
 
 ## [Unreleased]
 
+### Fixed
+- **distil no longer writes into a running agent's terminal.** Under `distil wrap`, a proxy
+  worker's stderr and the wrap's own notices went to the terminal the agent was drawing on, so a
+  drift-guard warning, a hot-swap notice or a swapped-in worker's startup lines appeared inside
+  Claude Code's input box (and, with piped output, inside the agent's stdout). For the life of
+  the child, distil and its workers now write to a session log; startup notices still print
+  before the agent starts, and anything said during the session prints once after it exits.
+  `DISTIL_DEBUG=1` or `DISTIL_LOG_LEVEL` keeps the output live.
+- **The drift guard announced the same hold every hour.** It compared the reason text, which
+  carries live counts, so each recheck that moved `n` logged again. It now logs only when the
+  hold starts or lifts.
+
 ## [1.60.0] — 2026-12-15 — current models priced right, message threads work, a hot-path hang closed
 
 ### Fixed
