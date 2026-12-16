@@ -1510,7 +1510,8 @@
       "page": [
         "scoreboard.html",
         "compare.html",
-        "index.html"
+        "index.html",
+        "../README.md"
       ],
       "snippet": "Headroom 0.42 ran on this harness",
       "claim": "SWE-bench Lite (300) 2026-10-30 cost: $ per solved vs plain is 1.026 [0.954, 1.101] for Headroom 0.42.0 and 1.074 [0.990, 1.163] for distil 1.58.0 (97.5% paired cluster bootstrap over tasks); both intervals cross 1, so neither is a cost difference.",
@@ -1546,7 +1547,8 @@
       "status": "verified",
       "page": [
         "compare.html",
-        "scoreboard.html"
+        "scoreboard.html",
+        "../README.md"
       ],
       "anchor": "floor-159",
       "snippet": "1.59.0 closes distil's step gap",
