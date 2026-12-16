@@ -1801,6 +1801,13 @@ def build_handler(
                     _u.get("cache_creation_input_tokens", 0) or 0
                 )
                 _billed_full = int(_u.get("input_tokens") or 0) + _cache
+                if _u.get("prefix_mismatches"):
+                    log.warning(
+                        "provider reports %s thinking block(s) produced over a different"
+                        " prefix than this request carried — an earlier message, system or"
+                        " tools changed in flight (distil doctor)",
+                        _u["prefix_mismatches"],
+                    )
                 # Learned cache TTL (ttl_estimator): was the prefix still cached after the idle
                 # gap this request arrived on? Anthropic reports cache_read_input_tokens, OpenAI
                 # prompt_tokens_details.cached_tokens. Fail-open; once per request.
@@ -1884,6 +1891,11 @@ def build_handler(
                     # on rows written before the fix: those recorded the first (streaming)
                     # or last (buffered) call only.
                     "upstream_calls": 1 + int(_u.get("requeries", 0) or 0),
+                    # Thinking blocks the API reported as produced over a different prefix
+                    # than the one this request carried (only reported when the client
+                    # sends the thinking-binding-controls beta). Anything above zero means
+                    # an earlier byte changed in flight: distil's or the client's.
+                    "prefix_mismatches": _u.get("prefix_mismatches") or None,
                     "expand_requery_usage": {
                         k[len("requery_") :]: int(v)
                         for k, v in _u.items()

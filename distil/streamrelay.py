@@ -84,6 +84,13 @@ _GEM_THOUGHTS = re.compile(rb'"thoughtsTokenCount"\s*:\s*(\d+)')
 # convention, a Codex turn priced its whole cached prefix at the full input rate.
 _OAI_DETAILS = re.compile(rb'"(?:input|prompt)_tokens_details"\s*:\s*\{([^{}]*)\}')
 _OAI_WRITE = re.compile(rb'"cache_write_tokens"\s*:\s*(\d+)')
+# With the thinking-binding-controls beta the API lists, beside usage (in message_start on
+# a stream), each thinking block whose prefix had changed but which it let through:
+# {"type": "thinking_mismatch_allowed", "path": "messages.1.content.0", ...}. That is the
+# provider saying an earlier byte differs from what the block was produced over. Unescaped
+# quotes, so model text that merely mentions the name (escaped inside a JSON string) is
+# not counted.
+_PREFIX_MISMATCH = re.compile(rb'"type"\s*:\s*"thinking_mismatch_allowed"')
 _USAGE_SCAN_CAP = 16384  # head/tail window — usage lives at the edges of a stream
 
 
@@ -140,6 +147,8 @@ def scan_usage(blob: bytes) -> dict[str, int]:
     m = _USAGE_IN.search(blob)
     if m:
         out["input_tokens"] = int(m.group(1))
+    if n := len(_PREFIX_MISMATCH.findall(blob)):
+        out["prefix_mismatches"] = n  # not a token count: see _PREFIX_MISMATCH
     for key, rx in (
         ("cache_read_input_tokens", _CACHE_READ),
         ("cache_creation_input_tokens", _CACHE_CREATE),
