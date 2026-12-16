@@ -102,6 +102,15 @@
 </section>
 
 <section class="changelog-entry">
+<h2 id="v1-60-1">1.60.1 — 2026-12-16 — distil stays out of the agent's terminal</h2>
+<h3>Fixed</h3>
+<ul>
+<li><strong>distil no longer writes into a running agent's terminal.</strong> Under <code>distil wrap</code>, a proxy worker's stderr and the wrap's own notices went to the terminal the agent was drawing on, so a drift-guard warning, a hot-swap notice or a swapped-in worker's startup lines appeared inside Claude Code's input box (and, with piped output, inside the agent's stdout). For the life of the child, distil and its workers now write to a session log; startup notices still print before the agent starts, and anything said during the session prints once after it exits. <code>DISTIL_DEBUG=1</code> or <code>DISTIL_LOG_LEVEL</code> keeps the output live.</li>
+<li><strong>The drift guard announced the same hold every hour.</strong> It compared the reason text, which carries live counts, so each recheck that moved <code>n</code> logged again. It now logs only when the hold starts or lifts.</li>
+</ul>
+</section>
+
+<section class="changelog-entry">
 <h2 id="v1-60-0">1.60.0 — 2026-12-15 — current models priced right, message threads work, a hot-path hang closed</h2>
 <h3>Fixed</h3>
 <ul>

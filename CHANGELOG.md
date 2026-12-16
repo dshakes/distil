@@ -7,6 +7,8 @@ Entries are short Added/Changed/Fixed bullets; long-form write-ups live on the b
 
 ## [Unreleased]
 
+## [1.60.1] — 2026-12-16 — distil stays out of the agent's terminal
+
 ### Fixed
 - **distil no longer writes into a running agent's terminal.** Under `distil wrap`, a proxy
   worker's stderr and the wrap's own notices went to the terminal the agent was drawing on, so a
