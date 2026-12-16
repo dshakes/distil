@@ -319,3 +319,18 @@ def test_identifier_keep_never_undoes_the_noise_dedup():
     lines = [f"ERROR decrypt failed for payload {i}" for i in range(12)] + ["5 passed in 0.1s"]
     out, _ = digest("\n".join(["start", "go", "run", *lines]))
     assert sum("ERROR" in ln for ln in out.splitlines()) == 1
+
+
+def test_summary_regex_is_linear_on_a_wall_of_equals() -> None:
+    """`=+.*…*=+` was cubic: a 2,000-char `====` line took 11 s in the request path
+    (CodeQL py/polynomial-redos). 200k chars must stay far under a second."""
+    import time
+
+    from distil.compress.keep_policy import _SUMMARY_RE
+
+    assert _SUMMARY_RE.search("==== 5 passed in 0.32s ====")
+    assert _SUMMARY_RE.search("=== 3 failed, 2 passed, 1 error ===")
+    t = time.perf_counter()
+    for s in ("=" * 200_000, "=" * 200_000 + " passed", "== a " * 40_000):
+        _SUMMARY_RE.search(s)
+    assert time.perf_counter() - t < 1.0

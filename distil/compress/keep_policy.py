@@ -75,7 +75,9 @@ _URL_RE = re.compile(r"https?://")
 #   - pytest === summary rule (added)
 # ponytail: regex covers vitest/jest/pytest/mocha/go/cargo/gradle/maven + exit
 # status — add a runner here if one slips through; keep _RED_RE in sync for
-# non-zero fail patterns.
+# non-zero fail patterns. The pytest arm must stay free of adjacent unbounded
+# quantifiers: `=+.*….*=+` was cubic, and one 2,000-char `====` line in a tool
+# output held the request path for 11 s.
 _SUMMARY_RE = re.compile(
     r"""
       \b\d+\ +(?:passed|passing|failed|failing|skipped|pending|todo|errors?|errored)\b
@@ -84,7 +86,7 @@ _SUMMARY_RE = re.compile(
     | ^\s*---\ +(?:FAIL|PASS|SKIP):                              # go subtest verdicts
     | \bBUILD\ (?:SUCCESS(?:FUL)?|FAIL(?:ED|URE))\b              # gradle/maven
     | \bexit\ (?:code|status)\ +\d+                              # command exit status
-    | =+.*\b(?:passed|failed|error)\b.*=+                        # pytest === summary
+    | ==[^=\n]*\b(?:passed|failed|error)\b[^=\n]*==             # pytest === summary
     """,
     re.IGNORECASE | re.VERBOSE,
 )
