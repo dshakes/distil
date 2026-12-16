@@ -7,7 +7,35 @@ Entries are short Added/Changed/Fixed bullets; long-form write-ups live on the b
 
 ## [Unreleased]
 
+## [1.60.0] — 2026-12-15 — current models priced right, message threads work, a hot-path hang closed
+
+### Fixed
+- **A regex in the compression path could hang on one line of `=` characters** (CodeQL
+  `py/polynomial-redos`). The pytest-summary arm of `_SUMMARY_RE` backtracked cubically and
+  nothing bounded its input, so a long `====` banner in any tool output stalled the request.
+  The arm is rewritten to run in linear time; pytest summary lines match as before.
+- **`claude-fable-5-2` was priced as `claude-fable-5`.** It had no catalog row and fell through
+  the dated-snapshot fallback to the older model's higher rates, in every savings, audit and
+  receipt figure for that model. Fable 5.2, Mythos 5.2 and Mythos 5.1 now have their own rows,
+  and an unlisted minor version resolves to "unknown" instead of inheriting a predecessor's
+  price. Figures already written to local ledgers are not re-priced.
+- **Anthropic message threads no longer 400 through distil** (`message-threads-2026-08-12`
+  beta). A continue request must not carry `system` or `tools`; distil added its `distil_expand`
+  tool and, with output shaping on, a system directive. A request carrying `thread` now runs
+  lossless-only with nothing injected, on proxy, async proxy and gateway. Threads therefore get
+  no digest tier. Checked against the documented rules; no live thread request was sent.
+- **The nightly live gate's batch tier counted rejected requests against its budget.** A model
+  that rejects forced `tool_choice` had its whole first pass refused, resubmitted, and counted
+  twice, so the gate failed every night from 2026-11-10. Requests that did not succeed are not
+  billed and no longer spend the budget.
+
 ### Added
+- **`distil doctor` reports the provider's own prefix-mismatch signal.** When the client sends
+  the `thinking-binding-controls` beta, the API lists each thinking block whose prefix had
+  changed. distil counts those entries on every proxy and gateway path, writes the count to the
+  per-request record as `prefix_mismatches`, logs a warning, and `doctor` shows the last 7 days.
+  Read-only: distil does not add the beta header, and a report does not say whether distil or
+  the client made the edit.
 - **`--tier batch` on the benchmark harnesses** (`benchmarks/prove.py`,
   `benchmarks/model_migration_eval.py`): uncached grader calls go out as Message Batches (half the
   realtime rate, asynchronous). Results carry the tier and cost math applies the discount only to
