@@ -1828,7 +1828,10 @@ def build_handler(
                         "cache_creation_input_tokens",
                     )
                 )
-                if _first_billed > 0:
+                # A thread's usage bills the whole stored conversation; the estimate only
+                # covers the new messages in this body. Not a tokenizer signal.
+                _threaded = isinstance(body, dict) and isinstance(body.get("thread"), dict)
+                if _first_billed > 0 and not _threaded:
                     _est = overhead + max(
                         0,
                         int(extras.get("x-distil-compressible-tokens", 0) or 0)

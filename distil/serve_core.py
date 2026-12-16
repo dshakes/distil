@@ -307,6 +307,18 @@ def compress_or_forward(
     returning False aborts with ``None`` (the caller has already answered the client).
     """
     extras: dict[str, str] = {}
+    thread = body.get("thread")
+    if isinstance(thread, dict):
+        # Anthropic message threads: the API holds the conversation and a continue request
+        # carries only the new messages. Nothing stored can be rewritten, and a continue
+        # request that gains `tools` (distil_expand) or `system` (the output directive) is
+        # a 400. A hidden expand round cannot be a legal continue either: on a stream the
+        # client already holds the first response's id. So: lossless only, nothing injected.
+        # ponytail: no digest tier on threads; a buffered expand round sent as its own
+        # continue would restore it for non-streaming requests if threads become common.
+        verbatim, expand, cold, session_delta, replay_scope = True, False, False, False, None
+        if thread.get("type") != "create":
+            shape_output = "off"
     client_body = body  # as the client sent it (thinkguard compares against it)
     thinking_lineage = False  # Anthropic Messages on a preserved-thinking model, ADR 0028
     store: Any = None
