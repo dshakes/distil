@@ -419,6 +419,53 @@ def _check_expand_recovery() -> Check:
     )
 
 
+def _check_prefix_integrity() -> Check:
+    """Has the provider reported a thinking block produced over a different prefix?
+
+    On preserved-thinking models an edit before a thinking block is a 400, or billed
+    garbage where the check is not enforced. thinkguard exists so distil never sends one;
+    this is the provider's own word on whether it worked. The API only reports it when
+    the client sends the thinking-binding-controls beta, so silence is "no report", not
+    proof, and a report does not say whether distil or the client made the edit.
+    """
+    import json as _json
+    import os as _os
+    import time as _time
+    from pathlib import Path as _Path
+
+    home = _Path(_os.environ.get("DISTIL_HOME", str(_Path.home() / ".distil")))
+    since = _time.time() - 7 * 86400
+    blocks = reqs = 0
+    try:
+        for f in (home / "sessions").glob("*.requests.jsonl"):
+            if f.stat().st_mtime < since:
+                continue
+            for line in f.read_text(encoding="utf-8").splitlines():
+                if '"prefix_mismatches"' not in line:
+                    continue
+                try:
+                    rec = _json.loads(line)
+                    n = int(rec.get("prefix_mismatches") or 0)
+                    if float(rec.get("ts") or 0) < since:
+                        continue  # an old row in a session file that is still being appended
+                except (ValueError, TypeError, AttributeError):
+                    continue  # a torn final line must not fail the check
+                blocks += n
+                reqs += n > 0
+    except OSError as exc:
+        return Check("prefix integrity", WARN, f"could not read request records — {exc}")
+    if not reqs:
+        return Check("prefix integrity", INFO, "no prefix mismatch reported by the provider (7d)")
+    return Check(
+        "prefix integrity",
+        WARN,
+        f"provider reported {blocks} thinking block(s) over a changed prefix in {reqs} request(s) (7d)",
+        "something rewrote an earlier message, system or tools mid-conversation. Run once with "
+        "`distil wrap --verbatim` (lossless only): if the reports stop, it was distil — please "
+        "file it; if not, it is the client's own edit",
+    )
+
+
 def _check_proxy_selftest() -> Check:
     """End-to-end proxy round-trip with an in-process fake upstream — no network.
 
@@ -775,6 +822,7 @@ def diagnose() -> list[Check]:
         _check_live_routing,
         _check_shadow,
         _check_expand_recovery,
+        _check_prefix_integrity,
         _check_proxy_selftest,
         _check_anthropic_extra,
         _check_api_key,

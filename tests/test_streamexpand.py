@@ -498,3 +498,23 @@ def test_cache_write_ttl_split_reaches_the_usage_sink():
     )
     assert sink["ephemeral_1h_input_tokens"] == 60
     assert sink["ephemeral_5m_input_tokens"] == 40
+
+
+def test_the_providers_prefix_mismatch_report_reaches_the_usage_sink():
+    """This path parses message_start itself, so scan_usage never sees the entries the API
+    puts beside usage. Without this the streamed recoverable path, the one where distil
+    could have changed a prefix, recorded prefix_mismatches as null."""
+    entry = {"type": "thinking_mismatch_allowed", "path": "messages.1.content.0"}
+    marker = b'"usage": {"input_tokens": 100, "output_tokens": 1}'
+    first = _text_response("ok")
+    assert marker in first
+    first = first.replace(
+        marker, marker + b', "input_transformations": ' + json.dumps([entry, entry]).encode(), 1
+    )
+    sink: dict[str, int] = {}
+    send, _ = _sender([_Resp(first)])
+    stream_with_expand(
+        _Handler(), send, {"messages": []}, _Store(), hop_by_hop=frozenset(), usage_sink=sink
+    )
+    assert sink["prefix_mismatches"] == 2
+    assert "requery_prefix_mismatches" not in sink

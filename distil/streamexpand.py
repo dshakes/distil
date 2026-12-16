@@ -191,6 +191,14 @@ def stream_with_expand(
                         cc = u.get("cache_creation")  # the write split by TTL, nested here
                         if isinstance(cc, dict):
                             part.update({k: int(cc[k] or 0) for k in TTL_KEYS if k in cc})
+                        # This path parses the event itself, so scan_usage never sees the
+                        # provider's prefix-mismatch entries beside usage; count them here.
+                        xf = (evt.get("message") or {}).get("input_transformations")
+                        if isinstance(xf, list):
+                            part["prefix_mismatches"] = sum(
+                                isinstance(e, dict) and e.get("type") == "thinking_mismatch_allowed"
+                                for e in xf
+                            )
                         add_usage(usage_sink, part)
                         if it:
                             add_usage(usage_sink, part, prefix="requery_")
