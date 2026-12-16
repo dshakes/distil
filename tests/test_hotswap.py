@@ -379,16 +379,12 @@ def test_wrap_handover_on_sigusr1_keeps_session(tmp_path):
 
 
 def _worker_pids(wrap_pid: int) -> set[str]:
-    """Live proxy workers under the wrap (a drained one lingers as a zombie until reaped)."""
+    """Proxy workers under the wrap. The supervisor reaps a drained one within a
+    watch tick, so an old pid leaving this set means the swap is over."""
     out = subprocess.run(
-        ["ps", "-A", "-o", "pid=,ppid=,stat=,command="], capture_output=True, text=True
+        ["pgrep", "-P", str(wrap_pid), "-f", "proxy-worker"], capture_output=True, text=True
     ).stdout
-    rows = (ln.split(None, 3) for ln in out.splitlines())
-    return {
-        r[0]
-        for r in rows
-        if len(r) == 4 and r[1] == str(wrap_pid) and "Z" not in r[2] and "proxy-worker" in r[3]
-    }
+    return set(out.split())
 
 
 def test_nothing_is_written_to_the_agents_terminal_while_it_runs(tmp_path):
