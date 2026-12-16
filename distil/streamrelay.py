@@ -221,6 +221,12 @@ def add_usage(total: dict[str, int], part: dict[str, int], *, prefix: str = "") 
     for k in USAGE_KEYS:
         if k in part:
             total[prefix + k] = total.get(prefix + k, 0) + int(part[k] or 0)
+    # The provider's prefix-mismatch report is per upstream call and not a token count:
+    # summed once into the request total, never into the requery_ share.
+    if not prefix and part.get("prefix_mismatches"):
+        total["prefix_mismatches"] = total.get("prefix_mismatches", 0) + int(
+            part["prefix_mismatches"]
+        )
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

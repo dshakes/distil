@@ -444,7 +444,10 @@ def _check_prefix_integrity() -> Check:
                 if '"prefix_mismatches"' not in line:
                     continue
                 try:
-                    n = int(_json.loads(line).get("prefix_mismatches") or 0)
+                    rec = _json.loads(line)
+                    n = int(rec.get("prefix_mismatches") or 0)
+                    if float(rec.get("ts") or 0) < since:
+                        continue  # an old row in a session file that is still being appended
                 except (ValueError, TypeError, AttributeError):
                     continue  # a torn final line must not fail the check
                 blocks += n

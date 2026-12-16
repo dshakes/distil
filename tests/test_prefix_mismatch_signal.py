@@ -34,10 +34,25 @@ def test_doctor_reports_what_the_provider_reported(tmp_path, monkeypatch) -> Non
     monkeypatch.setenv("DISTIL_HOME", str(tmp_path))
     assert doctor._check_prefix_integrity().status == doctor.INFO
     (tmp_path / "sessions").mkdir()
-    rows = [{"ts": 1, "prefix_mismatches": None}, {"ts": 2, "prefix_mismatches": 3}]
+    now = __import__("time").time()
+    rows = [
+        {"ts": now, "prefix_mismatches": None},
+        {"ts": now, "prefix_mismatches": 3},
+        {"ts": now - 30 * 86400, "prefix_mismatches": 9},  # old row, file still appended
+    ]
     (tmp_path / "sessions" / "s1.requests.jsonl").write_text(
         "".join(json.dumps(r) + "\n" for r in rows) + '{"torn'
     )
     check = doctor._check_prefix_integrity()
     assert check.status == doctor.WARN and "3 thinking block(s)" in check.detail
     assert "1 request(s)" in check.detail
+
+
+def test_requeries_add_to_the_request_total_only() -> None:
+    from distil.streamrelay import add_usage
+
+    total: dict[str, int] = {"prefix_mismatches": 1}
+    part = {"input_tokens": 5, "prefix_mismatches": 2}
+    add_usage(total, part)
+    add_usage(total, part, prefix="requery_")
+    assert total["prefix_mismatches"] == 3 and "requery_prefix_mismatches" not in total
