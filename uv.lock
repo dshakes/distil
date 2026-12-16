@@ -1203,7 +1203,7 @@ nvtx = [
 
 [[package]]
 name = "distil-llm"
-version = "1.60.0"
+version = "1.60.1"
 source = { editable = "." }
 
 [package.optional-dependencies]

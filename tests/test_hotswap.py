@@ -305,13 +305,15 @@ def _wrap_session(tmp_path, upstream_port: int, extra_env: dict | None = None):
         "        os.environ['ANTHROPIC_BASE_URL'] + '/v1/messages', data=body,\n"
         "        headers={'Content-Type': 'application/json'}), timeout=30)\n"
         "    assert r.status == 200, r.status\n"
+        "print('CHILD-START', flush=True)\n"
         "req()\n"
         f"open({str(r1)!r}, 'w').write('x')\n"
         "deadline = time.monotonic() + 60\n"
         f"while not os.path.exists({str(go)!r}):\n"
         "    assert time.monotonic() < deadline, 'go marker never arrived'\n"
         "    time.sleep(0.05)\n"
-        "req()\n",
+        "req()\n"
+        "print('CHILD-END', flush=True)\n",
         encoding="utf-8",
     )
     env = dict(os.environ)
@@ -343,7 +345,9 @@ def test_wrap_handover_on_sigusr1_keeps_session(tmp_path):
     """Full e2e: request → forced hot-swap → request, one uninterrupted session.
     SIGUSR1 stands in for 'a new version landed on disk' — same code path."""
     upstream = _start_upstream()
-    wrap, r1, go = _wrap_session(tmp_path, upstream.server_address[1])
+    # DISTIL_DEBUG keeps distil's output live on the wrap's streams (the default
+    # holds it back until the child exits: see the test below).
+    wrap, r1, go = _wrap_session(tmp_path, upstream.server_address[1], {"DISTIL_DEBUG": "1"})
     try:
         _await_file(r1)  # first request done through worker #1
         os.kill(wrap.pid, signal.SIGUSR1)
@@ -374,6 +378,42 @@ def test_wrap_handover_on_sigusr1_keeps_session(tmp_path):
             wrap.kill()
 
 
+def _worker_pids(wrap_pid: int) -> set[str]:
+    """Proxy workers under the wrap. The supervisor reaps a drained one within a
+    watch tick, so an old pid leaving this set means the swap is over."""
+    out = subprocess.run(
+        ["pgrep", "-P", str(wrap_pid), "-f", "proxy-worker"], capture_output=True, text=True
+    ).stdout
+    return set(out.split())
+
+
+def test_nothing_is_written_to_the_agents_terminal_while_it_runs(tmp_path):
+    """The agent owns the terminal for as long as it runs. A hot-swap notice, a
+    new worker's startup lines or a guard warning written there lands inside a
+    TUI's input box. They are held back and shown once the agent has exited."""
+    upstream = _start_upstream()
+    wrap, r1, go = _wrap_session(tmp_path, upstream.server_address[1])
+    try:
+        _await_file(r1)
+        before = _worker_pids(wrap.pid)
+        assert before, "no proxy worker under the wrap"
+        os.kill(wrap.pid, signal.SIGUSR1)
+        deadline = time.monotonic() + 60
+        while before & _worker_pids(wrap.pid):  # old worker gone = swap done
+            assert time.monotonic() < deadline, "hot-swap never completed"
+            time.sleep(0.05)
+        go.write_text("x")
+        out, _ = wrap.communicate(timeout=60)
+        assert wrap.returncode == 0, out
+    finally:
+        _stop_upstream(upstream)
+    head, rest = out.split("CHILD-START\n")
+    during, after = rest.split("CHILD-END\n")
+    assert "distil wrap →" in head  # the startup banner still prints
+    assert during == "", f"distil wrote into the running agent's output: {during!r}"
+    assert "hot-swapped" in after  # held back, not lost
+
+
 def test_failed_upgrade_rolls_back_and_session_survives(tmp_path):
     """A replacement worker that never reports READY is discarded: the old
     worker keeps serving and the session finishes clean."""
@@ -386,6 +426,7 @@ def test_failed_upgrade_rolls_back_and_session_survives(tmp_path):
             "DISTIL_TESTING": "1",
             "DISTIL_HOTSWAP_TEST_FAIL_READY": str(fail_marker),
             "DISTIL_WORKER_READY_TIMEOUT": "5",
+            "DISTIL_DEBUG": "1",  # live output: the test waits on the failure line
         },
     )
     try:

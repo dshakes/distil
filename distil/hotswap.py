@@ -293,8 +293,14 @@ class ProxySupervisor:
     """Owns the listener socket and the current proxy worker; swaps workers
     when the on-disk distil version changes (or on SIGUSR1)."""
 
-    def __init__(self, cfg: WorkerConfig, *, host: str = "127.0.0.1") -> None:
+    def __init__(
+        self, cfg: WorkerConfig, *, host: str = "127.0.0.1", stderr: int | None = None
+    ) -> None:
         self._cfg = cfg
+        # Where every worker's stderr goes. The wrap passes its session log: a
+        # worker outlives the moment the agent takes the screen, and a line
+        # written to the tty after that lands inside the agent's UI.
+        self._stderr = stderr
         self._listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._listener.bind((host, 0))
@@ -351,7 +357,7 @@ class ProxySupervisor:
             pass_fds=(fd,),
             env=env,
             stdout=subprocess.PIPE,
-            stderr=None,  # worker stderr shares the wrap's tty: DISTIL_DEBUG works
+            stderr=self._stderr,  # None (DISTIL_DEBUG / standalone): the wrap's own stderr
         )
         timeout = float(os.environ.get("DISTIL_WORKER_READY_TIMEOUT", "30"))
         version = self._await_ready(proc, timeout)

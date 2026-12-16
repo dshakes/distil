@@ -172,7 +172,9 @@ VARS: tuple[tuple[str, str, str, str], ...] = (
         "DISTIL_DEBUG",
         "user",
         "unset",
-        "Set to 1 to write swallowed (fail-open) exceptions to stderr.",
+        "Set to 1 to write swallowed (fail-open) exceptions to stderr. Under `distil wrap` "
+        "it also keeps distil's output live in the terminal (the default holds it until "
+        "the agent exits).",
     ),
     (
         "DISTIL_LOG_LEVEL",
