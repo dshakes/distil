@@ -7,6 +7,17 @@ Entries are short Added/Changed/Fixed bullets; long-form write-ups live on the b
 
 ## [Unreleased]
 
+### Fixed
+- **"No requests flowed through distil" no longer fires on runs that never needed the API.**
+  The exit warning read any silent session as the agent ignoring the proxy, so
+  `claude plugin update` or `claude --version` under `distil wrap` ended with a bypass warning.
+  It now waits the same 180 seconds the status line does before treating silence as evidence.
+  A base URL pinned in a settings file is a verified cause and still warns at once.
+- **A wrapped command inside a wrapped session no longer marks the outer session as bypassing.**
+  The inner wrap inherits the session id and reset its traffic marker to "0"; the outer proxy
+  marks only its first request, so the status line and exit warning then reported a bypass for
+  the rest of that session. A marker that already shows traffic is left alone.
+
 ## [1.60.1] — 2026-12-16 — distil stays out of the agent's terminal
 
 ### Fixed
