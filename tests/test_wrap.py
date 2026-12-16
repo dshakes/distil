@@ -242,6 +242,20 @@ def test_wrap_marker_stays_zero_when_child_never_calls(tmp_path):
     assert mp.read_text(encoding="utf-8") == "0"
 
 
+def test_a_nested_wrap_does_not_erase_the_outer_sessions_traffic(tmp_path, monkeypatch):
+    """A wrapped command run inside a wrapped session (`claude plugin update`
+    through a shell alias) inherits the session id. The outer proxy marks only
+    its first request, so resetting the marker here would leave the outer
+    session reading as a bypass for the rest of its life."""
+    monkeypatch.setenv("DISTIL_SESSION", "s1-outer")
+    mp = ledger.session_marker_path()
+    assert mp is not None
+    mp.parent.mkdir(parents=True, exist_ok=True)
+    mp.write_text("1", encoding="utf-8")  # the outer session's traffic, already seen
+    assert proxy.wrap_run([sys.executable, "-c", "pass"], record=False) == 0
+    assert mp.read_text(encoding="utf-8") == "1"
+
+
 def test_wrap_records_child_exit_code(tmp_path):
     """The wrap is the only witness to how the agent died — a silent quit is
     undiagnosable without this breadcrumb. Clean exit and signal death both."""

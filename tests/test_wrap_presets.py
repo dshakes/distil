@@ -8,7 +8,9 @@ in the child process's environment.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
+import time
 
 import pytest
 
@@ -304,9 +306,10 @@ def test_preset_env_visible_to_child(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def _run_tripwire(tmp_path, monkeypatch, capsys, marker: str | None) -> str:
+def _run_tripwire(tmp_path, monkeypatch, capsys, marker: str | None, age_s: float = 600) -> str:
     """Run cmd_wrap for a preset agent with the session traffic marker preset
-    to `marker` (None = no marker file) and return captured stderr."""
+    to `marker` (None = no marker file), written `age_s` seconds ago (the marker's
+    mtime is the session start), and return captured stderr."""
     from distil.cli import cmd_wrap
 
     monkeypatch.setenv("DISTIL_HOME", str(tmp_path))
@@ -315,10 +318,19 @@ def _run_tripwire(tmp_path, monkeypatch, capsys, marker: str | None) -> str:
         sessions = tmp_path / "sessions"
         sessions.mkdir(parents=True, exist_ok=True)
         (sessions / "s123-1").write_text(marker, encoding="utf-8")
+        started = time.time() - age_s
+        os.utime(sessions / "s123-1", (started, started))
     _mock_wrap_run(monkeypatch)
     rc = cmd_wrap(_ns(command=["claude", "-p", "hi"]))
     assert rc == 0
     return capsys.readouterr().err
+
+
+def test_tripwire_silent_for_a_run_too_short_to_judge(tmp_path, monkeypatch, capsys):
+    """`claude plugin update` or `--version` never calls the API. Silence from a
+    run that short is not evidence the agent stopped honoring the proxy."""
+    err = _run_tripwire(tmp_path, monkeypatch, capsys, "0", age_s=20)
+    assert "no requests flowed" not in err
 
 
 def test_tripwire_warns_on_bypass(tmp_path, monkeypatch, capsys):

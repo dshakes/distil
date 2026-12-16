@@ -1927,6 +1927,11 @@ def cmd_shadow_stats(args: argparse.Namespace) -> int:
     return 0
 
 
+# How long a wrapped session may show no traffic before that silence is read as
+# the agent bypassing the proxy (status line while it runs, warning at exit).
+_BYPASS_GRACE_S = 180
+
+
 def cmd_statusline(args: argparse.Namespace) -> int:
     """Render a compact one-line savings status for the Claude Code status line.
 
@@ -1987,7 +1992,7 @@ def cmd_statusline(args: argparse.Namespace) -> int:
             if not (
                 mp is not None
                 and mp.read_text(encoding="utf-8").strip() == "0"
-                and _t.time() - mp.stat().st_mtime > 180
+                and _t.time() - mp.stat().st_mtime > _BYPASS_GRACE_S
             ):
                 return False
             started = mp.stat().st_mtime
@@ -3930,11 +3935,19 @@ def cmd_wrap(args: argparse.Namespace) -> int:
                 else:
                     detail = f"{cmd_name} may have stopped honoring {env_var} (agent update?)"
                     fix = "distil doctor"
-                print(
-                    f"  warning: no requests flowed through distil this session — "
-                    f"{detail}. Fix: {fix}",
-                    file=sys.stderr,
-                )
+                # A pin is a cause we verified: say so however short the run. The
+                # "stopped honoring" line is a guess from silence, and a run that
+                # never needed the API (`claude plugin update`, `--version`, a
+                # session closed at once) is silent too. Same grace period the
+                # status line gives a live session before it suspects a bypass.
+                import time as _t
+
+                if conflict is not None or _t.time() - mp.stat().st_mtime > _BYPASS_GRACE_S:
+                    print(
+                        f"  warning: no requests flowed through distil this session — "
+                        f"{detail}. Fix: {fix}",
+                        file=sys.stderr,
+                    )
         except Exception:  # noqa: BLE001 — a tripwire must never break the wrap exit
             pass
     return code

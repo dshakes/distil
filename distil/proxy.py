@@ -2580,7 +2580,13 @@ def wrap_run(
             for old in marker.parent.iterdir():  # opportunistic 7-day TTL sweep
                 if now - old.stat().st_mtime > 7 * 86400:
                     old.unlink()
-            marker.write_text("0", encoding="utf-8")
+            # A nested wrap (an agent that itself runs `distil wrap`, or a shell
+            # alias inside a wrapped session) inherits the sid. Traffic the outer
+            # session already proved stays proved: its proxy marks only its first
+            # request, so a "0" written here would never be flipped back, and the
+            # outer session would read as bypassing distil for the rest of its life.
+            if not (marker.exists() and marker.read_text(encoding="utf-8").strip() == "1"):
+                marker.write_text("0", encoding="utf-8")
             # A nested wrap can inherit the sid — don't let a previous life's
             # exit breadcrumb masquerade as this session's.
             marker.with_name(marker.name + ".exit").unlink(missing_ok=True)
