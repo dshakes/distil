@@ -124,12 +124,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build the image
         # Anonymous pulls of python:3.12-slim occasionally 401 from
-        # auth.docker.io (Docker Hub's token endpoint, not our code) —
-        # retry a few times before failing the job over registry flakiness.
+        # auth.docker.io (Docker Hub's token endpoint, not our code). Retry
+        # only on that known registry-flake signature so a real Dockerfile
+        # error still fails on the first try instead of waiting 30s.
         run: |
+          set -o pipefail
           for attempt in 1 2 3; do
-            docker build -t distil:ci . && exit 0
-            echo "::warning::docker build attempt $attempt failed, retrying" >&2
+            if docker build -t distil:ci . 2>&1 | tee /tmp/docker-build.log; then
+              exit 0
+            fi
+            if ! grep -qE 'auth\.docker\.io|failed to fetch oauth token|401 Unauthorized' /tmp/docker-build.log; then
+              exit 1
+            fi
+            echo "::warning::docker build hit a registry auth flake (attempt $attempt), retrying" >&2
             sleep $((attempt * 10))
           done
           exit 1
