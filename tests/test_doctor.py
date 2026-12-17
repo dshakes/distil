@@ -7,6 +7,7 @@ import contextlib
 import os
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -998,12 +999,13 @@ def test_live_routing_still_warns_when_nothing_is_arriving(tmp_path, monkeypatch
 
 
 # --- expand recovery ----------------------------------------------------------
-def _write_signals(home, hits: int, misses: int):
+def _write_signals(home, hits: int, misses: int, age_s: float = 0.0):
     import json as _json
 
     p = home / "expand-signals.jsonl"
-    lines = [_json.dumps({"handle": "a" * 8, "recovered_chars": 10, "ts": 1.0})] * hits
-    lines += [_json.dumps({"miss": "b" * 8, "ts": 2.0})] * misses
+    now = time.time()
+    lines = [_json.dumps({"handle": "a" * 8, "recovered_chars": 10, "ts": now})] * hits
+    lines += [_json.dumps({"miss": "b" * 8, "ts": now - age_s})] * misses
     p.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return p
 
@@ -1022,6 +1024,16 @@ def test_expand_recovery_reports_clean_when_every_handle_resolved(tmp_path, monk
     _write_signals(tmp_path, hits=12, misses=0)
     c = _check_expand_recovery()
     assert c.status == OK and "0 unrecoverable" in c.detail
+
+
+def test_misses_older_than_a_week_no_longer_warn(tmp_path, monkeypatch):
+    """The signal file is never trimmed: one bad day must not warn for ever."""
+    monkeypatch.setenv("DISTIL_HOME", str(tmp_path))
+    from distil.doctor import OK, _check_expand_recovery
+
+    _write_signals(tmp_path, hits=12, misses=9, age_s=8 * 86400)
+    c = _check_expand_recovery()
+    assert c.status == OK and "12 recovered" in c.detail
 
 
 def test_a_rare_miss_warns_but_a_sustained_rate_fails(tmp_path, monkeypatch):
