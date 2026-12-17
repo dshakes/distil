@@ -17,6 +17,16 @@ Entries are short Added/Changed/Fixed bullets; long-form write-ups live on the b
   The inner wrap inherits the session id and reset its traffic marker to "0"; the outer proxy
   marks only its first request, so the status line and exit warning then reported a bypass for
   the rest of that session. A marker that already shows traffic is left alone.
+- **`distil doctor` no longer warns about expand misses that stopped months ago.** The expand
+  recovery check counted every miss ever logged, and the log is never trimmed, so one bad day
+  kept a "could not be recovered" warning up for good. It now reads the last 7 days, like the
+  checks around it.
+
+### Changed
+- **The nightly live gate measures the grader's own noise.** It now runs with `--aa-control`,
+  so each level's decision change is reported next to the model's disagreement with itself on
+  an identical context. A cold run goes from 396 to 522 batch requests (ceiling raised from
+  450 to 600); warm runs still cost nothing.
 
 ## [1.60.1] — 2026-12-16 — distil stays out of the agent's terminal
 
