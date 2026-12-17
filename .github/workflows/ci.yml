@@ -123,7 +123,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build the image
-        run: docker build -t distil:ci .
+        # Anonymous pulls of python:3.12-slim occasionally 401 from
+        # auth.docker.io (Docker Hub's token endpoint, not our code) —
+        # retry a few times before failing the job over registry flakiness.
+        run: |
+          for attempt in 1 2 3; do
+            docker build -t distil:ci . && exit 0
+            echo "::warning::docker build attempt $attempt failed, retrying" >&2
+            sleep $((attempt * 10))
+          done
+          exit 1
       - name: Entrypoint runs and reports the shipped version
         run: |
           set -euo pipefail
