@@ -30,6 +30,14 @@ Entries are short Added/Changed/Fixed bullets; long-form write-ups live on the b
   so each level's decision change is reported next to the model's disagreement with itself on
   an identical context. A cold run goes from 396 to 522 batch requests (ceiling raised from
   450 to 600); warm runs still cost nothing.
+- **The nightly live gate asks its grader questions it can answer.** Its fixtures paired each
+  SWE-shaped command output with the command that produced it, and no turn limited the grader
+  to the real tool names, so the grader matched the recorded action on 16 of 42 turns and
+  disagreed with itself on 23.8%. The synthetic fixtures are regenerated (36 decision points,
+  each with a tool list and a recorded action that answers its context), and the tool-name
+  limit now reads a JSON tool list, which is how τ-bench ships tools. Real τ-bench grading
+  picks up that limit too, so reruns will not match earlier figures exactly. The workflow no
+  longer calls the fixtures real traces.
 
 ## [1.60.1] — 2026-12-16 — distil stays out of the agent's terminal
 

@@ -26,6 +26,7 @@ TAU_SYSTEM = (
     "otherwise offer store credit. Cancel an order only if it has not yet shipped. Escalate fraud."
 )
 TAU_TOOLS = [
+    {"name": "get_order", "args": ["order_id"]},  # every episode's first call
     {"name": "issue_refund", "args": ["order_id"]},
     {"name": "offer_store_credit", "args": ["order_id"]},
     {"name": "cancel_order", "args": ["order_id"]},
@@ -184,12 +185,29 @@ def swe_step(action, fail_record):
     return [action, obs]
 
 
+SWE_TOOLS = "\n".join(
+    [
+        "- ls(path): list a directory",
+        "- grep(pattern, path): search the source",
+        "- open(path): show a file",
+        "- pytest(path): run the tests",
+        "- edit(path): edit a file",
+    ]
+)
+
+
 def swe_traj(inst, problem, steps, resolved):
+    # The loader reads a step as "the observation the agent saw, then the action it
+    # took", so each action is paired with the PREVIOUS command's output. The first
+    # command answers nothing but the issue and is not a decision point.
     return {
         "instance_id": inst,
         "problem_statement": problem,
         "system": "You are a software engineer. Inspect the repo and fix the failing test with minimal edits.",
-        "trajectory": [{"action": a, "observation": o} for a, o in steps],
+        "tools": SWE_TOOLS,
+        "trajectory": [
+            {"action": a, "observation": prev_o} for (_, prev_o), (a, _) in zip(steps, steps[1:])
+        ],
         "info": {"resolved": resolved, "exit_status": "submitted"},
     }
 
@@ -202,7 +220,7 @@ def build_swe():
             [
                 swe_step("ls src/", None),
                 swe_step(
-                    "python -m pytest -q",
+                    "pytest tests/",
                     "file=src/paginate.py func=pages defect=floor_div expected=4 got=3 line=2",
                 ),
                 swe_step("edit src/paginate.py", None),
@@ -215,7 +233,7 @@ def build_swe():
             [
                 swe_step("grep -rn config.get src/", None),
                 swe_step(
-                    "python -m pytest -q",
+                    "pytest tests/",
                     "file=src/loader.py func=mode defect=none_attr expected=ok got=error line=22",
                 ),
                 swe_step("edit src/loader.py", None),
@@ -228,7 +246,7 @@ def build_swe():
             [
                 swe_step("open src/validate.py", None),
                 swe_step(
-                    "python -m pytest -q",
+                    "pytest tests/",
                     "file=src/validate.py func=valid defect=strict_pattern expected=true got=false line=1",
                 ),
                 swe_step("edit src/validate.py", None),
@@ -241,7 +259,7 @@ def build_swe():
             [
                 swe_step("grep -rn datetime.now src/", None),
                 swe_step(
-                    "python -m pytest -q",
+                    "pytest tests/",
                     "file=src/clock.py func=stamp defect=naive_dt expected=aware got=naive line=8",
                 ),
                 swe_step("edit src/clock.py", None),
@@ -254,7 +272,7 @@ def build_swe():
             [
                 swe_step("open src/headers.py", None),
                 swe_step(
-                    "python -m pytest -q",
+                    "pytest tests/",
                     "file=src/headers.py func=read defect=missing_key expected=none got=keyerror line=14",
                 ),
                 swe_step("edit src/headers.py", None),
@@ -267,7 +285,7 @@ def build_swe():
             [
                 swe_step("open src/money.py", None),
                 swe_step(
-                    "python -m pytest -q",
+                    "pytest tests/",
                     "file=src/money.py func=total defect=float_round expected=10.00 got=9.99 line=7",
                 ),
                 swe_step("edit src/money.py", None),

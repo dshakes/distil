@@ -179,7 +179,17 @@ def available_actions(blocks) -> list[str]:
     names: list[str] = []
     for b in blocks:
         if getattr(b, "kind", None) is Kind.TOOLS:
-            names.extend(_TOOL_DECL.findall(b.text))
+            found = _TOOL_DECL.findall(b.text)
+            if not found:  # τ-bench ships its tools as a JSON list, not "- name(" lines
+                try:
+                    tools = json.loads(b.text)
+                except (json.JSONDecodeError, ValueError):
+                    tools = []
+                for t in tools if isinstance(tools, list) else []:
+                    fn = t.get("function", t) if isinstance(t, dict) else {}
+                    if isinstance(fn, dict) and isinstance(fn.get("name"), str):
+                        found.append(fn["name"])
+            names.extend(found)
     return list(dict.fromkeys(names))
 
 
