@@ -703,6 +703,7 @@ def _check_pricing_catalog() -> Check:
 
     path = ledger.default_path()
     unknown: set[str] = set()
+    tiered: set[str] = set()
     try:
         for line in path.read_text(encoding="utf-8").splitlines():
             if not line.strip():
@@ -710,7 +711,8 @@ def _check_pricing_catalog() -> Check:
             model = json.loads(line).get("model", "")
             base = model.replace(" (unpriced)", "")
             if pricing.resolve(base) is None:
-                unknown.add(base)
+                # ponytail: substring match on the dated id; a real resolver if TIERED grows
+                (tiered if any(k in base for k in pricing.TIERED) else unknown).add(base)
     except OSError:
         return Check("pricing", OK, f"catalog covers {len(pricing.CATALOG)} model ids")
     if unknown:
@@ -719,6 +721,15 @@ def _check_pricing_catalog() -> Check:
             WARN,
             f"ledger contains unpriced models: {', '.join(sorted(unknown)[:4])}",
             "their savings show as $0 — update distil (or the catalog) to price them",
+        )
+    if tiered:
+        # Known, and left at $0 on purpose: not something an update fixes, so not a warning.
+        return Check(
+            "pricing",
+            INFO,
+            f"savings on {', '.join(sorted(tiered)[:4])} are counted in tokens, not dollars",
+            "its long-prompt price tier applies per request and a ledger row spans a whole "
+            "run, so distil records $0 rather than guess",
         )
     return Check("pricing", OK, f"all recorded models priced ({len(pricing.CATALOG)} in catalog)")
 
