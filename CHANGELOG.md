@@ -21,6 +21,9 @@ Entries are short Added/Changed/Fixed bullets; long-form write-ups live on the b
   recovery check counted every miss ever logged, and the log is never trimmed, so one bad day
   kept a "could not be recovered" warning up for good. It now reads the last 7 days, like the
   checks around it.
+- **`distil doctor` no longer tells you to update distil to price Haiku 5.5.** Its savings are
+  recorded as $0 on purpose: prompts over 100k tokens bill at 5×, per request, and a ledger row
+  covers a whole run. The check now says so as a note; a model distil does not know still warns.
 
 ### Changed
 - **The nightly live gate measures the grader's own noise.** It now runs with `--aa-control`,

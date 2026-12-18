@@ -888,6 +888,24 @@ def test_check_claude_code_bad_json(tmp_path, monkeypatch):
     assert sl.status == doctor.INFO  # bad JSON → data={} → not wired
 
 
+def test_a_model_left_unpriced_on_purpose_is_a_note_not_a_warning(tmp_path, monkeypatch):
+    """Haiku 5.5's long-prompt tier cannot be applied to a ledger row; an update fixes nothing."""
+    import json as _json
+
+    from distil import ledger as ledger_mod
+
+    p = tmp_path / "savings.jsonl"
+    p.write_text(_json.dumps({"model": "claude-haiku-5-5 (unpriced)", "ts": 0}) + "\n")
+    monkeypatch.setattr(ledger_mod, "default_path", lambda: p)
+    ch = doctor._check_pricing_catalog()
+    assert ch.status == doctor.INFO and "claude-haiku-5-5" in ch.detail
+
+    p.write_text(p.read_text() + _json.dumps({"model": "unknown-model-xyz", "ts": 0}) + "\n")
+    assert doctor._check_pricing_catalog().status == doctor.WARN, (
+        "a truly unknown model still warns"
+    )
+
+
 def test_check_pricing_catalog_blank_lines(tmp_path, monkeypatch):
     """Blank lines in ledger are skipped (line 374 continue)."""
     import json as _json
