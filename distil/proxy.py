@@ -2942,6 +2942,15 @@ def wrap_run(
             # Worker owns the flushes: its SIGTERM drain finishes in-flight
             # requests, drains shadow, and flushes savings before exiting.
             supervisor.shutdown()
+            if supervisor.left_serving:
+                # Lands in the session log, replayed once the terminal is back.
+                print(
+                    f"distil: proxy kept running for {len(supervisor.left_serving)} "
+                    "process(es) that still use it (Claude Code background sessions "
+                    "start from a wrapped claude); it exits on its own when they do",
+                    file=sys.stderr,
+                    flush=True,
+                )
         else:
             assert server is not None and handler is not None  # in-thread mode
             server.shutdown()

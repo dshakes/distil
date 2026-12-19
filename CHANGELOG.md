@@ -7,6 +7,24 @@ Entries are short Added/Changed/Fixed bullets; long-form write-ups live on the b
 
 ## [Unreleased]
 
+### Fixed
+- **Claude Code background sessions no longer lose their connection when a terminal closes.**
+  Claude Code runs background sessions from one daemon. That daemon copies the environment of
+  whichever wrapped `claude` starts it, so every background session was pointed at that one
+  terminal's private proxy. When that `claude` exited, the wrap shut the proxy down and every
+  background session failed with "Connection refused". The wrap now checks on exit whether a
+  process outside its terminal session still carries its proxy address. If one does, the proxy
+  keeps serving, detached from the terminal, and exits on its own once the last such process is
+  gone. The agent's own MCP servers share its terminal session and do not count. POSIX only;
+  Windows keeps the in-process proxy.
+- **`distil receipts` tells a fork from tampering.** distil before 1.55 had no append lock, so
+  two concurrent requests could both write a receipt naming the same predecessor. The verifier
+  read that as "a receipt was edited, reordered, or removed", and the exit summary showed
+  "chain BROKEN" for good on any machine that ran those versions. A receipt whose predecessor
+  exists a row or two back is now counted as a fork, and the verdict reads `VERIFIED WITH
+  FORKS` with the count and the time of the last one. A missing predecessor or a changed
+  receipt is still BROKEN.
+
 ## [1.60.2] — 2026-12-19 — warnings that mean something
 
 ### Fixed

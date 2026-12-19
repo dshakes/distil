@@ -169,6 +169,13 @@ VARS: tuple[tuple[str, str, str, str], ...] = (
         "Seconds a retiring worker may drain in-flight requests during a hot swap.",
     ),
     (
+        "DISTIL_LINGER_POLL_S",
+        "user",
+        "30",
+        "Seconds between checks by a proxy its wrap left serving (a background session still "
+        "uses it) for whether anything still does; it exits when nothing does.",
+    ),
+    (
         "DISTIL_DEBUG",
         "user",
         "unset",
