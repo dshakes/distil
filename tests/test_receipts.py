@@ -8,6 +8,7 @@ are asserted here rather than documented.
 from __future__ import annotations
 
 import json
+from dataclasses import asdict
 import os
 import stat
 import sys
@@ -80,6 +81,37 @@ def test_removed_receipt_is_detected(home):
     v = R.verify()
     assert not v.ok, "deleting a receipt must break the chain"
     assert "prev-hash" in v.reason
+
+
+def _fork(home, n: int = 4) -> list[str]:
+    """A chain as two racing writers (pre-lock distil) left it: receipt 2 and receipt 3
+    both read head = receipt 1, so receipt 3 links past its neighbour."""
+    for i in range(2):
+        R.append(_mk(i))
+    head = R.head_hash()
+    lines = (home / "receipts.jsonl").read_text().splitlines()
+    for i in range(2, n):
+        r = _mk(i)
+        r.prev = head if i < 4 else json.loads(lines[-1])["hash"]
+        lines.append(json.dumps(asdict(r.sealed()), sort_keys=True, separators=(",", ":")))
+    (home / "receipts.jsonl").write_text("\n".join(lines) + "\n")
+    return lines
+
+
+def test_a_fork_from_racing_writers_is_counted_not_called_broken(home):
+    _fork(home, n=6)
+    v = R.verify()
+    assert v.ok and v.forks == 1 and v.total == 6, v.statement
+    assert "VERIFIED WITH FORKS" in v.statement and "BROKEN" not in v.statement.split(":")[0]
+    assert R.verify(full=False).forks == 1, "the resumed pass must not forget the forks"
+
+
+def test_a_removed_receipt_still_breaks_a_chain_that_has_forks(home):
+    lines = _fork(home, n=6)
+    p = home / "receipts.jsonl"
+    p.write_text("\n".join(lines[:4] + lines[5:]) + "\n")  # drop receipt 4
+    v = R.verify()
+    assert not v.ok and "prev-hash" in v.reason, v.statement
 
 
 def test_reordered_receipts_are_detected(home):

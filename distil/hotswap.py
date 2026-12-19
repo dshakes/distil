@@ -41,6 +41,15 @@ POSIX-only: FD inheritance uses ``Popen(pass_fds=...)``. On Windows (or with
 ``DISTIL_HOT_SWAP=0``) the wrap keeps the historical in-thread proxy and the
 existing version-skew warning.
 
+Outliving the wrap: a process can inherit the proxy address and outlive the
+agent the wrap launched. Claude Code's background-session daemon is one: it starts
+from whichever wrapped ``claude`` needs it first, detaches, and hands that wrap's
+address to every background session it runs. So when the agent exits, the wrap
+asks who else still carries its address (:func:`users_of`). Nobody: the worker is
+drained as before. Somebody outside the wrap's terminal session: the worker is
+left serving (it runs in its own session, so closing the terminal does not hang it
+up) and exits by itself once the last of them is gone.
+
 Manual trigger: ``kill -USR1 <wrap pid>`` forces a handover now (used by the
 test suite and handy after an upgrade if you don't want to wait for the poll).
 """
@@ -80,6 +89,54 @@ _DRAIN_BUDGET_S = float(os.environ.get("DISTIL_DRAIN_BUDGET_S", "300"))
 _POLL_INTERVAL_S = 30.0
 # ponytail: a non-atomic reinstall window lasts ~1s; wait a beat, don't tight-loop.
 _UPGRADE_SETTLE_S = 2.0
+# How often a worker its wrap has left behind re-checks for remaining users.
+_LINGER_POLL_S = float(os.environ.get("DISTIL_LINGER_POLL_S", "30"))
+
+
+def users_of(addr: str, *, other_than_session: int | None = None) -> list[int]:
+    """PIDs of this user's processes whose environment names *addr*
+    (``"127.0.0.1:62779"``), excluding this process.
+
+    With *other_than_session*, processes in that session are left out too: an
+    agent's own MCP servers share its terminal session and go when it does, so
+    they are no reason to keep a proxy alive. An unreadable process table reads as
+    no users, which keeps the old behaviour (drain on exit)."""
+    me = os.getpid()
+    pids: list[int] = []
+    try:
+        if sys.platform.startswith("linux"):
+            needle = addr.encode()
+            for d in os.listdir("/proc"):
+                if d.isdigit():
+                    try:
+                        with open(f"/proc/{d}/environ", "rb") as fh:
+                            if needle in fh.read():
+                                pids.append(int(d))
+                    except OSError:
+                        continue  # another user's, or already gone
+        else:
+            # BSD/macOS ps prints each process's environment after its command
+            out = subprocess.run(
+                ["ps", "-A", "-E", "-ww", "-o", "pid=,command="],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            ).stdout
+            pids = [int(ln.split(None, 1)[0]) for ln in out.splitlines() if addr in ln]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+    found = []
+    for pid in pids:
+        if pid == me:
+            continue
+        if other_than_session is not None:
+            try:
+                if os.getsid(pid) == other_than_session:
+                    continue
+            except OSError:
+                continue  # gone
+        found.append(pid)
+    return found
 
 
 @dataclass
@@ -250,6 +307,20 @@ def worker_main() -> int:  # pragma: no cover — subprocess entry point: exerci
 
     print(f"{_READY_PREFIX}{running_version} {os.getpid()}", flush=True)
 
+    # Left behind by its wrap (see "Outliving the wrap" above, or a wrap that was
+    # SIGKILLed): serve while anyone still carries this address, then drain.
+    parent = os.getppid()
+    host, port = server.socket.getsockname()[:2]
+    addr = f"{host}:{port}"
+
+    def _linger_watch() -> None:
+        while not stopping.wait(_LINGER_POLL_S):
+            if os.getppid() != parent and not users_of(addr):
+                log.info("no process uses %s any more; proxy worker exiting", addr)
+                _on_term()
+
+    threading.Thread(target=_linger_watch, daemon=True).start()
+
     try:
         while not stopping.is_set():
             try:
@@ -307,6 +378,9 @@ class ProxySupervisor:
         self._listener.listen(128)
         os.set_inheritable(self._listener.fileno(), True)
         self.port: int = self._listener.getsockname()[1]
+        self._addr = f"{host}:{self.port}"
+        #: Set by shutdown() when the worker was left serving: the pids that use it.
+        self.left_serving: list[int] = []
         self._worker: subprocess.Popen[bytes] | None = None
         self.worker_version: str | None = None
         self._handover_asked = threading.Event()
@@ -328,10 +402,21 @@ class ProxySupervisor:
         self._handover_asked.set()
 
     def shutdown(self) -> None:
-        """Session over: drain the current worker so its savings/shadow flush."""
+        """Session over: drain the current worker so its savings/shadow flush —
+        unless a process outside this terminal session still uses the proxy, in
+        which case the current worker keeps serving it (``left_serving``)."""
         self._stopping.set()
         with self._lock:
             procs = [p for p in [self._worker, *self._draining] if p is not None]
+            cur = self._worker
+            if cur is not None and cur.poll() is None:
+                self.left_serving = [
+                    pid
+                    for pid in users_of(self._addr, other_than_session=os.getsid(0))
+                    if pid not in {p.pid for p in procs}
+                ]
+                if self.left_serving:
+                    procs.remove(cur)
         for proc in procs:
             if proc.poll() is None:
                 proc.terminate()
@@ -358,6 +443,10 @@ class ProxySupervisor:
             env=env,
             stdout=subprocess.PIPE,
             stderr=self._stderr,  # None (DISTIL_DEBUG / standalone): the wrap's own stderr
+            # Its own session: a worker left serving a background session must not
+            # die with the terminal. Ctrl+C never reached it anyway (SIGINT ignored);
+            # the wrap still stops it on exit, and an orphan exits via _linger_watch.
+            start_new_session=True,
         )
         timeout = float(os.environ.get("DISTIL_WORKER_READY_TIMEOUT", "30"))
         version = self._await_ready(proc, timeout)

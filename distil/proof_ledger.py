@@ -243,6 +243,11 @@ def _receipts_line() -> str:
         return "no receipts recorded"
     if not v.ok:
         return f"chain BROKEN at receipt {v.first_bad_index} of {v.total} — {v.reason}"
+    if v.forks:
+        return (
+            f"{v.total} receipts, chain intact — {v.forks} fork(s) from writers racing on "
+            "an older distil, nothing removed or edited; `distil receipts` for details"
+        )
     if v.skipped:
         return (
             f"{v.total} receipts, chain intact — but {v.skipped} line(s) in the file are not "

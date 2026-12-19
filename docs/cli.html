@@ -596,6 +596,7 @@ holdout A/B savings measurement (deterministic partition + bootstrap CI)
         <tr><th scope="row"><code>DISTIL_MCP_TIMEOUT</code></th><td>600</td><td>Seconds to wait on a proxied MCP server.</td></tr>
         <tr><th scope="row"><code>DISTIL_WORKER_READY_TIMEOUT</code></th><td>30</td><td>Seconds the hot-swap supervisor waits for a replacement worker before rolling back.</td></tr>
         <tr><th scope="row"><code>DISTIL_DRAIN_BUDGET_S</code></th><td>300</td><td>Seconds a retiring worker may drain in-flight requests during a hot swap.</td></tr>
+        <tr><th scope="row"><code>DISTIL_LINGER_POLL_S</code></th><td>30</td><td>Seconds between checks by a proxy its wrap left serving (a background session still uses it) for whether anything still does; it exits when nothing does.</td></tr>
         <tr><th scope="row"><code>DISTIL_DEBUG</code></th><td>unset</td><td>Set to 1 to write swallowed (fail-open) exceptions to stderr. Under `distil wrap` it also keeps distil's output live in the terminal (the default holds it until the agent exits).</td></tr>
         <tr><th scope="row"><code>DISTIL_LOG_LEVEL</code></th><td>unset</td><td>DEBUG, INFO, ... for the same log; DISTIL_DEBUG=1 is DEBUG.</td></tr>
         <tr><th scope="row"><code>DISTIL_STATUSLINE</code></th><td>full</td><td>minimal, lite or compact selects the two-fact status line.</td></tr>
@@ -814,6 +815,7 @@ dependency-free — so read it as a floor on what the context window kept.</p>
     </div>
     <img src="assets/receipt-segments.svg" alt="Receipt segments and proof pin levels: the active receipts.jsonl is sealed into numbered segments, each with a checkpoint holding its row count, first and last receipt hash and a Merkle root. An inclusion proof checked against a pinned checkpoint hash proves content, segment and position; against a pinned root alone it proves membership only; with nothing pinned it is self-consistent only." class="svg-embed"/>
     <p>A line that is a JSON object but not a valid receipt is <b>BROKEN</b> at that line, because a torn write never produces a well-formed object. A line that is not a JSON object at all (a torn trailing write after a crash) does not invalidate the receipts around it, but the verdict reads <code>VERIFIED WITH GAPS</code> and says how many lines were skipped.</p>
+    <p>Two writers that read the chain head at the same moment each write a receipt naming that head as its predecessor, so the second links past its neighbour to a receipt a row or two back. distil before 1.55 had no append lock and left such forks under concurrent requests. A fork removes and alters nothing, so the verdict reads <code>VERIFIED WITH FORKS</code> with the count and the time of the last one. A receipt whose predecessor exists nowhere nearby, which is what removing or reordering one leaves, is still <b>BROKEN</b>.</p>
     <p>The chain is also verified at the end of every <code>wrap</code> session — see <a href="benchmark.html#exit-summary">what the exit summary proves</a>.</p>
 
     <h2 id="mcp">distil mcp</h2>

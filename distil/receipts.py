@@ -24,6 +24,7 @@ done, and is it still undoable" — not "was it safe".
 from __future__ import annotations
 
 import contextlib
+from collections import deque
 import hashlib
 import json
 import logging
@@ -373,11 +374,25 @@ class Verdict:
     #: never chained — and always named in :attr:`statement`, so a chain with holes in its
     #: file never reads as a clean VERIFIED.
     skipped: int = 0
+    #: Receipts that link to an EARLIER receipt than the one before them, because two
+    #: writers read the same head (see :func:`_scan`). Counted, never hidden.
+    forks: int = 0
+    last_fork_ts: float = 0.0
 
     @property
     def statement(self) -> str:
         if self.total == 0 and not self.skipped:
             return "No receipts recorded."
+        if self.ok and self.forks:
+            when = time.strftime("%Y-%m-%d %H:%M", time.localtime(self.last_fork_ts))
+            gaps = f"; {self.skipped} non-receipt line(s) skipped" if self.skipped else ""
+            return (
+                f"VERIFIED WITH FORKS — {self.total} receipts, every hash checks and every "
+                f"receipt links to one that exists, but {self.forks} time(s) two receipts were "
+                f"written against the same predecessor, the last at {when}{gaps}. That is two "
+                "writers racing (distil before 1.55 had no append lock), not an edit: a removed "
+                "or altered receipt still reads as BROKEN."
+            )
         if self.ok and self.skipped:
             lines = "line is" if self.skipped == 1 else "lines are"
             return (
@@ -407,7 +422,7 @@ def _checkpoint_path() -> Path:
     return _home() / "receipts-verified.json"
 
 
-def _load_checkpoint() -> tuple[int, str, int, int, int, int] | None:
+def _load_checkpoint() -> tuple[int, str, int, int, int, int, int, float] | None:
     """``(count, head_hash, file_index, tail_start, tail_end, skipped)`` from the last good
     pass. ``skipped`` counts the non-receipt lines before ``tail_end``.
 
@@ -428,13 +443,22 @@ def _load_checkpoint() -> tuple[int, str, int, int, int, int] | None:
             int(raw["tail_start"]),
             int(raw["tail_end"]),
             int(raw.get("skipped", 0)),
+            int(raw.get("forks", 0)),
+            float(raw.get("last_fork_ts", 0.0)),
         )
     except (OSError, ValueError, TypeError, KeyError):
         return None
 
 
 def _save_checkpoint(
-    count: int, head: str, file_index: int, tail_start: int, tail_end: int, skipped: int = 0
+    count: int,
+    head: str,
+    file_index: int,
+    tail_start: int,
+    tail_end: int,
+    skipped: int = 0,
+    forks: int = 0,
+    last_fork_ts: float = 0.0,
 ) -> None:
     """Persist the resume point. Best-effort: losing it costs a full re-scan, nothing more."""
     from . import _filelock
@@ -447,6 +471,8 @@ def _save_checkpoint(
         "tail_start": tail_start,
         "tail_end": tail_end,
         "skipped": skipped,
+        "forks": forks,
+        "last_fork_ts": last_fork_ts,
     }
     tmp = path.with_name(path.name + ".tmp")
     try:
@@ -728,6 +754,8 @@ def _scan(
     *,
     save: bool,
     skipped: int = 0,
+    forks: int = 0,
+    last_fork_ts: float = 0.0,
 ) -> Verdict:
     """Stream the chain from byte ``tail_end`` of ``files[file_index]`` onward, chaining
     from ``prev``, with ``count`` receipts behind us.
@@ -744,8 +772,16 @@ def _scan(
     Never materialises the chain. On a break it stops hashing but keeps counting, because
     "receipt 3 of 40" has to name the receipts that exist, not the ones checked before the
     break — the second number is what tells a reader how much of the artifact is in question.
+
+    **A fork is not a break.** Two writers that both read head ``H`` each write a receipt
+    claiming ``prev == H``; the second one then links past its neighbour to a receipt a
+    couple of rows back. Every receipt is still there and still points at one that exists,
+    so that is counted (``forks``) and the chain carries on from it. A ``prev`` that names
+    no recent receipt — what removing or reordering one leaves behind — is still a break.
+    ponytail: "recent" = the last 64 hashes; a fork that far back is not two racing writers.
     """
     first_checked = count
+    recent: deque[str] = deque([prev], maxlen=64)
     bad: tuple[int, str] | None = None
     last_file = file_index
     # Non-receipt lines up to the resume point. Lines after it are re-read (and so
@@ -778,20 +814,32 @@ def _scan(
                 seg_last = str(r.hash)
             if r.hash != r.compute_hash():
                 bad = (idx, "content does not match its hash")
-            elif r.prev != prev:
+            elif r.prev != prev and r.prev not in recent:
                 bad = (idx, "prev-hash does not match the preceding receipt")
             else:
+                if r.prev != prev:
+                    forks, last_fork_ts = forks + 1, r.ts
                 prev, tail_start, tail_end, last_file = r.hash, begin, end, fi
+                recent.append(prev)
                 skipped_at_tail = skipped
         if bad is None and leaves is not None and seg is not None:
             why = _segment_mismatch(load_segment_checkpoint(seg), seg, leaves, seg_first, seg_last)
             if why:
                 bad = (seg_first_idx, why)
     if bad is not None:
-        return Verdict(count, False, bad[0], bad[1], first_checked, skipped)
+        return Verdict(count, False, bad[0], bad[1], first_checked, skipped, forks, last_fork_ts)
     if count and save:
-        _save_checkpoint(count, prev, last_file, tail_start, tail_end, skipped_at_tail)
-    return Verdict(count, True, checked_from=first_checked, skipped=skipped)
+        _save_checkpoint(
+            count, prev, last_file, tail_start, tail_end, skipped_at_tail, forks, last_fork_ts
+        )
+    return Verdict(
+        count,
+        True,
+        checked_from=first_checked,
+        skipped=skipped,
+        forks=forks,
+        last_fork_ts=last_fork_ts,
+    )
 
 
 def verify(path: Path | None = None, *, full: bool = True) -> Verdict:
@@ -847,7 +895,7 @@ def _verify_history(files: list[tuple[int | None, Path]], full: bool) -> Verdict
     if not full:
         ck = _load_checkpoint()
         if ck is not None:
-            count, head, fi, tail_start, tail_end, skipped = ck
+            count, head, fi, tail_start, tail_end, skipped, forks, fork_ts = ck
             if 0 <= fi < len(files):
                 p = files[fi][1]
                 # The resume point is only usable if the receipt it names is still there,
@@ -863,7 +911,16 @@ def _verify_history(files: list[tuple[int | None, Path]], full: bool) -> Verdict
                     and tail_end >= tail_start
                 ):
                     v = _scan(
-                        files, fi, count, head, tail_start, tail_end, save=True, skipped=skipped
+                        files,
+                        fi,
+                        count,
+                        head,
+                        tail_start,
+                        tail_end,
+                        save=True,
+                        skipped=skipped,
+                        forks=forks,
+                        last_fork_ts=fork_ts,
                     )
                     if v.ok:
                         return v
@@ -884,6 +941,8 @@ def verify_segment(seg_path: Path, checkpoint: Checkpoint | None) -> Verdict:
     leaves: list[bytes] = []
     first = last = ""
     skipped = 0
+    recent: deque[str] = deque(maxlen=64)
+    forks, fork_ts = 0, 0.0
     for _b, _e, raw in _lines(seg_path):
         r, kind = _classify(raw)
         skipped += kind == "foreign"
@@ -902,9 +961,12 @@ def verify_segment(seg_path: Path, checkpoint: Checkpoint | None) -> Verdict:
         last = str(r.hash)
         if r.hash != r.compute_hash():
             bad = (idx, "content does not match its hash")
-        elif prev is not None and r.prev != prev:
+        elif prev is not None and r.prev != prev and r.prev not in recent:
             bad = (idx, "prev-hash does not match the preceding receipt")
+        elif prev is not None and r.prev != prev:
+            forks, fork_ts = forks + 1, r.ts  # see _scan: a fork is counted, not a break
         prev = r.hash
+        recent.append(prev)
     if bad is None:
         if checkpoint is not None:
             seg = checkpoint.segment
@@ -914,8 +976,8 @@ def verify_segment(seg_path: Path, checkpoint: Checkpoint | None) -> Verdict:
         if why:
             bad = (0, why)
     if bad is not None:
-        return Verdict(count, False, bad[0], bad[1], skipped=skipped)
-    return Verdict(count, True, skipped=skipped)
+        return Verdict(count, False, bad[0], bad[1], skipped=skipped, forks=forks)
+    return Verdict(count, True, skipped=skipped, forks=forks, last_fork_ts=fork_ts)
 
 
 def prove(request_id: str) -> dict[str, Any] | None:

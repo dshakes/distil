@@ -700,3 +700,90 @@ def test_watch_pulses_census_heartbeat(monkeypatch):
 
     monkeypatch.setattr(census, "maybe_heartbeat", _boom)
     ProxySupervisor._census_beat(object())  # must not raise
+
+
+def _wrap_leaving_a_process(tmp_path, upstream_port: int, *, detached: bool):
+    """`distil wrap` around a child that starts a long-lived process carrying the
+    proxy address (detached = its own session, like Claude Code's daemon; else it
+    stays in the agent's session, like an MCP server), makes one request, exits."""
+    payload_file = tmp_path / "payload.json"
+    payload_file.write_bytes(_payload())
+    addr_file, pid_file = tmp_path / "addr", tmp_path / "pid"
+    child = tmp_path / "child.py"
+    child.write_text(
+        "import os, subprocess, sys, urllib.request\n"
+        f"open({str(addr_file)!r}, 'w').write(os.environ['ANTHROPIC_BASE_URL'])\n"
+        "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(300)'],\n"
+        f"    start_new_session={detached!r}, stdout=subprocess.DEVNULL,\n"
+        "    stderr=subprocess.DEVNULL)\n"
+        f"open({str(pid_file)!r}, 'w').write(str(p.pid))\n"
+        f"body = open({str(payload_file)!r}, 'rb').read()\n"
+        "r = urllib.request.urlopen(urllib.request.Request(\n"
+        "    os.environ['ANTHROPIC_BASE_URL'] + '/v1/messages', data=body,\n"
+        "    headers={'Content-Type': 'application/json'}), timeout=30)\n"
+        "assert r.status == 200, r.status\n",
+        encoding="utf-8",
+    )
+    env = dict(os.environ, DISTIL_HOME=str(tmp_path), DISTIL_LINGER_POLL_S="0.2")
+    out = subprocess.run(
+        [
+            sys.executable, "-m", "distil.cli", "wrap", "--no-record",
+            "--upstream", f"http://127.0.0.1:{upstream_port}",
+            "--", sys.executable, str(child),
+        ],
+        env=env, capture_output=True, text=True, timeout=120, start_new_session=True,
+    )  # fmt: skip
+    port = int(addr_file.read_text().rsplit(":", 1)[1])
+    return out, port, int(pid_file.read_text())
+
+
+def _serving(port: int) -> bool:
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=2).close()
+        return True
+    except OSError:
+        return False
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX hot-swap path only")
+def test_proxy_outlives_the_wrap_while_a_detached_process_still_uses_it(tmp_path):
+    """Claude Code's daemon inherits a wrap's address and outlives its agent. The
+    proxy keeps serving it after the wrap exits, and goes once nobody uses it."""
+    upstream = _start_upstream()
+    pid = None
+    try:
+        out, port, pid = _wrap_leaving_a_process(
+            tmp_path, upstream.server_address[1], detached=True
+        )
+        assert out.returncode == 0, out.stdout + out.stderr
+        assert "proxy kept running for 1 process" in out.stdout + out.stderr
+        assert _post(port, _payload()).status == 200, "the background process lost its proxy"
+        os.kill(pid, signal.SIGKILL)
+        pid = None
+        deadline = time.monotonic() + 30
+        while _serving(port):
+            assert time.monotonic() < deadline, "left-behind proxy never exited"
+            time.sleep(0.1)
+    finally:
+        if pid is not None:
+            os.kill(pid, signal.SIGKILL)
+        _stop_upstream(upstream)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX hot-swap path only")
+def test_the_agents_own_session_does_not_keep_the_proxy_alive(tmp_path):
+    """An MCP server shares the agent's terminal session and goes with it: still
+    alive at exit, it is no reason to leave the proxy running."""
+    upstream = _start_upstream()
+    pid = None
+    try:
+        out, port, pid = _wrap_leaving_a_process(
+            tmp_path, upstream.server_address[1], detached=False
+        )
+        assert out.returncode == 0, out.stdout + out.stderr
+        assert "kept running" not in out.stdout + out.stderr
+        assert not _serving(port)
+    finally:
+        if pid is not None:
+            os.kill(pid, signal.SIGKILL)
+        _stop_upstream(upstream)
