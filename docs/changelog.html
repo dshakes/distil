@@ -98,6 +98,11 @@
 
 <section class="changelog-entry">
 <h2 id="vUnreleased">Unreleased</h2>
+
+</section>
+
+<section class="changelog-entry">
+<h2 id="v1-60-2">1.60.2 — 2026-12-19 — warnings that mean something</h2>
 <h3>Fixed</h3>
 <ul>
 <li><strong>"No requests flowed through distil" no longer fires on runs that never needed the API.</strong> The exit warning read any silent session as the agent ignoring the proxy, so <code>claude plugin update</code> or <code>claude --version</code> under <code>distil wrap</code> ended with a bypass warning. It now waits the same 180 seconds the status line does before treating silence as evidence. A base URL pinned in a settings file is a verified cause and still warns at once.</li>
