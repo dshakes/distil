@@ -1424,3 +1424,37 @@ def test_offline_records_carry_no_grader_model():
     from distil.replay.anthropic_runner import AnthropicRunner
 
     assert _grader_name(AnthropicRunner()) == "anthropic (claude-sonnet-5-5, effort=low)"
+
+
+# --------------------------------------------------------------------------- #
+# the nightly fixtures ask a question the grader can answer
+# --------------------------------------------------------------------------- #
+
+
+def test_available_actions_reads_a_json_tool_list():
+    """τ-bench ships tools as JSON; unparsed, the grader free-types action names."""
+    import json as _json
+
+    from distil.replay.prompts import available_actions
+    from distil.trajectory import Block, Kind, Stability
+
+    def tools(obj):
+        return [Block("t", Kind.TOOLS, _json.dumps(obj), Stability.STABLE)]
+
+    assert available_actions(tools([{"name": "a", "args": []}, {"name": "b"}])) == ["a", "b"]
+    assert available_actions(tools([{"type": "function", "function": {"name": "c"}}])) == ["c"]
+    assert available_actions(tools({"not": "a list"})) == []
+
+
+def test_every_fixture_gold_action_is_on_the_menu_and_answers_its_context():
+    from distil.replay.prompts import available_actions
+
+    entries = realtrace.load_tau_bench(FIX / "tau_bench_sample.json")
+    entries += realtrace.load_swe_bench(FIX / "swe_bench_sample.json")
+    gold = realtrace.gold_actions(entries)
+    for e in entries:
+        for t in e.trajectory.turns:
+            g = gold[(e.trajectory.id, t.index)]
+            assert g.action in available_actions(t.blocks), (e.trajectory.id, t.index)
+            # the command whose output the grader is shown is never the expected answer
+            assert not t.blocks[-1].text.startswith(f"$ {g.action} ")

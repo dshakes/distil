@@ -442,6 +442,9 @@ def load_swe_bench(path: str | Path, *, model: str = DEFAULT_MODEL) -> list[Corp
             stable.append(
                 Block(f"{inst}:problem", Kind.SYSTEM, f"ISSUE:\n{problem}", Stability.STABLE)
             )
+        if isinstance(raw.get("tools"), str) and not raw.get("history"):
+            # "- name(args)" lines, so the grader picks from the run's real commands
+            stable.append(Block(f"{inst}:tools", Kind.TOOLS, raw["tools"], Stability.STABLE))
 
         turns = []
         if raw.get("history"):
