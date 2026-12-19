@@ -8,16 +8,16 @@
 #   brew tap dshakes/tap
 #   brew install dshakes/tap/distil
 #
-# sha256 is for the v1.60.1 source tarball. To recompute for a new version:
+# sha256 is for the v1.60.2 source tarball. To recompute for a new version:
 #   curl -sL https://github.com/dshakes/distil/archive/refs/tags/vX.Y.Z.tar.gz | shasum -a 256
 
 class Distil < Formula
   desc "Compression with a quality contract — context compression for LLM agentic runtimes"
   homepage "https://github.com/dshakes/distil"
-  url "https://github.com/dshakes/distil/archive/refs/tags/v1.60.1.tar.gz"
-  sha256 "a84af87f03c41bf2ce1227a8e2b855e1e04d5eeb6dfb730e13893120c191c69e"
+  url "https://github.com/dshakes/distil/archive/refs/tags/v1.60.2.tar.gz"
+  sha256 "8fd88b0c7fc541d2c70f5c2c04f20a157bdc0cc0cc51df934ac0b2d40a2fa4b7"
   license "Apache-2.0"
-  version "1.60.1"
+  version "1.60.2"
 
   depends_on "python@3.12"
 
