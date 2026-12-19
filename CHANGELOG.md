@@ -7,6 +7,8 @@ Entries are short Added/Changed/Fixed bullets; long-form write-ups live on the b
 
 ## [Unreleased]
 
+## [1.60.3] — 2026-12-19 — background sessions keep their proxy
+
 ### Fixed
 - **Claude Code background sessions no longer lose their connection when a terminal closes.**
   Claude Code runs background sessions from one daemon. That daemon copies the environment of

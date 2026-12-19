@@ -98,6 +98,11 @@
 
 <section class="changelog-entry">
 <h2 id="vUnreleased">Unreleased</h2>
+
+</section>
+
+<section class="changelog-entry">
+<h2 id="v1-60-3">1.60.3 — 2026-12-19 — background sessions keep their proxy</h2>
 <h3>Fixed</h3>
 <ul>
 <li><strong>Claude Code background sessions no longer lose their connection when a terminal closes.</strong> Claude Code runs background sessions from one daemon. That daemon copies the environment of whichever wrapped <code>claude</code> starts it, so every background session was pointed at that one terminal's private proxy. When that <code>claude</code> exited, the wrap shut the proxy down and every background session failed with "Connection refused". The wrap now checks on exit whether a process outside its terminal session still carries its proxy address. If one does, the proxy keeps serving, detached from the terminal, and exits on its own once the last such process is gone. The agent's own MCP servers share its terminal session and do not count. POSIX only; Windows keeps the in-process proxy.</li>
