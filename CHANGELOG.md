@@ -7,6 +7,8 @@ Entries are short Added/Changed/Fixed bullets; long-form write-ups live on the b
 
 ## [Unreleased]
 
+## [1.60.2] — 2026-12-19 — warnings that mean something
+
 ### Fixed
 - **"No requests flowed through distil" no longer fires on runs that never needed the API.**
   The exit warning read any silent session as the agent ignoring the proxy, so
