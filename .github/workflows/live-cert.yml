@@ -2,10 +2,12 @@
 #
 # The per-commit CI gates (`distil bench` / `verify` / `validate`) grade against the
 # offline DeterministicRunner — a synthetic oracle over the committed corpus. This job
-# closes the honesty gap: it grades SERVING SEMANTICS on real agent traces (12 τ-bench
-# + 6 SWE-bench committed fixtures in benchmarks/fixtures/) via benchmarks/prove.py,
-# the non-circular harness that grounds decisions in a real model rather than in a
-# planted DECISION: oracle marker.
+# closes the honesty gap: it grades SERVING SEMANTICS with a real model, via
+# benchmarks/prove.py, on the committed fixtures in benchmarks/fixtures/ (12 τ-bench-
+# shaped + 6 SWE-bench-shaped trajectories). The fixtures are SYNTHETIC
+# (benchmarks/fixtures/make_fixtures.py): small traces with no DECISION: marker, where
+# the next action has to be read from a record buried in noise. The grader is real;
+# the traces are not. Real-trace results are the paper runs (docs/EVALUATION.md).
 #
 # Why distil certify -t corpus/ --runner anthropic was retired for nightly use:
 #   Two replicated opus-graded runs showed the synthetic-corpus + harsher-than-serving
@@ -16,7 +18,7 @@
 #   analysis and the decision to repoint at serving semantics via prove.py.
 #
 # Methodology:
-#   * benchmarks/prove.py grades real τ-bench + SWE-bench traces (no DECISION: markers)
+#   * benchmarks/prove.py grades τ-bench- and SWE-bench-shaped traces (no DECISION: markers)
 #     via the same conformal certification machinery the paper uses (E1/E2/E3/E4).
 #   * --samples 3 majority vote per decision: absorbs grader run-to-run variance so
 #     the decision-change rate reflects compression divergence, not model noise.
@@ -24,17 +26,19 @@
 #     result is deterministic — re-running replays from cache. The GATE (E2) is
 #     stable by construction. The report's raw E1/E4 per-turn rates carry the
 #     grader's variance term (byte-exact reads 0% via cache-key sharing, not as a
-#     measured floor); add `--aa-control` to report each level's excess above the
-#     grader's A/A self-agreement floor (off here to stay within the call budget;
-#     see docs/EVALUATION.md 2.1).
-#   * --ladder quick (4 rungs): cuts live calls from ~1 000 (full ladder) to 396
-#     (132 unique context pairs × 3 samples, cold cache). Subsequent runs: 0 new calls.
+#     measured floor), so `--aa-control` re-grades each base context once more and
+#     reports every level's excess above the grader's A/A self-agreement floor
+#     (see docs/EVALUATION.md 2.1). Without it a raw "lossless 11.9%" cannot be
+#     told apart from grader noise.
+#   * --ladder quick (4 rungs): cuts live calls from ~1 000 (full ladder) to 432
+#     (144 unique contexts, the 36 A/A re-grades included, × 3 samples, cold cache).
+#     Subsequent runs: 0 new calls.
 #   * --gate exits non-zero when E2 violates: certified_frac=0, coverage<1-δ, or
 #     mean_realized_risk>α. Stable run-to-run due to caching.
 #   * --max-live-calls hard ceiling: the run fails loudly at the budget instead of
 #     spending silently (mirrors AnthropicRunner.max_calls).
 #
-# Cost envelope: ≤450 live API calls per cold run (quick ladder × 3 samples × 18
+# Cost envelope: ≤600 live API calls per cold run (quick ladder × 3 samples × 18
 # fixtures trajectories, with deduplication). Warm runs cost nothing (all cached).
 
 name: live-cert
@@ -61,9 +65,10 @@ jobs:
       # cost per certificate. Model and effort are one pair — change them together.
       LIVE_CERT_MODEL: claude-sonnet-5-5
       LIVE_CERT_EFFORT: low
-      # ≤450 live API calls per cold run (132 unique context pairs × 3 samples,
-      # quick ladder, 18 fixture trajectories). Warm runs cost nothing (all cached).
-      MAX_LIVE_CALLS: "450"
+      # ≤600 live API calls per cold run (144 unique contexts, the 36 A/A re-grades
+      # included, × 3 samples = 432; quick ladder, 18 fixture trajectories). Warm
+      # runs cost nothing (all cached).
+      MAX_LIVE_CALLS: "600"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install uv
@@ -104,6 +109,7 @@ jobs:
                --tier batch \
                --samples 3 \
                --ladder quick \
+               --aa-control \
                --alpha 0.20 \
                --delta 0.05 \
                --max-live-calls "$MAX_LIVE_CALLS" \

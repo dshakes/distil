@@ -7,6 +7,8 @@ Entries are short Added/Changed/Fixed bullets; long-form write-ups live on the b
 
 ## [Unreleased]
 
+## [1.60.2] — 2026-12-19 — warnings that mean something
+
 ### Fixed
 - **"No requests flowed through distil" no longer fires on runs that never needed the API.**
   The exit warning read any silent session as the agent ignoring the proxy, so
@@ -17,6 +19,27 @@ Entries are short Added/Changed/Fixed bullets; long-form write-ups live on the b
   The inner wrap inherits the session id and reset its traffic marker to "0"; the outer proxy
   marks only its first request, so the status line and exit warning then reported a bypass for
   the rest of that session. A marker that already shows traffic is left alone.
+- **`distil doctor` no longer warns about expand misses that stopped months ago.** The expand
+  recovery check counted every miss ever logged, and the log is never trimmed, so one bad day
+  kept a "could not be recovered" warning up for good. It now reads the last 7 days, like the
+  checks around it.
+- **`distil doctor` no longer tells you to update distil to price Haiku 5.5.** Its savings are
+  recorded as $0 on purpose: prompts over 100k tokens bill at 5×, per request, and a ledger row
+  covers a whole run. The check now says so as a note; a model distil does not know still warns.
+
+### Changed
+- **The nightly live gate measures the grader's own noise.** It now runs with `--aa-control`,
+  so each level's decision change is reported next to the model's disagreement with itself on
+  an identical context. A cold run goes from 396 to 522 batch requests (ceiling raised from
+  450 to 600); warm runs still cost nothing.
+- **The nightly live gate asks its grader questions it can answer.** Its fixtures paired each
+  SWE-shaped command output with the command that produced it, and no turn limited the grader
+  to the real tool names, so the grader matched the recorded action on 16 of 42 turns and
+  disagreed with itself on 23.8%. The synthetic fixtures are regenerated (36 decision points,
+  each with a tool list and a recorded action that answers its context), and the tool-name
+  limit now reads a JSON tool list, which is how τ-bench ships tools. Real τ-bench grading
+  picks up that limit too, so reruns will not match earlier figures exactly. The workflow no
+  longer calls the fixtures real traces.
 
 ## [1.60.1] — 2026-12-16 — distil stays out of the agent's terminal
 

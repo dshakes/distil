@@ -7,6 +7,7 @@ import contextlib
 import os
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -887,6 +888,24 @@ def test_check_claude_code_bad_json(tmp_path, monkeypatch):
     assert sl.status == doctor.INFO  # bad JSON → data={} → not wired
 
 
+def test_a_model_left_unpriced_on_purpose_is_a_note_not_a_warning(tmp_path, monkeypatch):
+    """Haiku 5.5's long-prompt tier cannot be applied to a ledger row; an update fixes nothing."""
+    import json as _json
+
+    from distil import ledger as ledger_mod
+
+    p = tmp_path / "savings.jsonl"
+    p.write_text(_json.dumps({"model": "claude-haiku-5-5 (unpriced)", "ts": 0}) + "\n")
+    monkeypatch.setattr(ledger_mod, "default_path", lambda: p)
+    ch = doctor._check_pricing_catalog()
+    assert ch.status == doctor.INFO and "claude-haiku-5-5" in ch.detail
+
+    p.write_text(p.read_text() + _json.dumps({"model": "unknown-model-xyz", "ts": 0}) + "\n")
+    assert doctor._check_pricing_catalog().status == doctor.WARN, (
+        "a truly unknown model still warns"
+    )
+
+
 def test_check_pricing_catalog_blank_lines(tmp_path, monkeypatch):
     """Blank lines in ledger are skipped (line 374 continue)."""
     import json as _json
@@ -998,12 +1017,13 @@ def test_live_routing_still_warns_when_nothing_is_arriving(tmp_path, monkeypatch
 
 
 # --- expand recovery ----------------------------------------------------------
-def _write_signals(home, hits: int, misses: int):
+def _write_signals(home, hits: int, misses: int, age_s: float = 0.0):
     import json as _json
 
     p = home / "expand-signals.jsonl"
-    lines = [_json.dumps({"handle": "a" * 8, "recovered_chars": 10, "ts": 1.0})] * hits
-    lines += [_json.dumps({"miss": "b" * 8, "ts": 2.0})] * misses
+    now = time.time()
+    lines = [_json.dumps({"handle": "a" * 8, "recovered_chars": 10, "ts": now})] * hits
+    lines += [_json.dumps({"miss": "b" * 8, "ts": now - age_s})] * misses
     p.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return p
 
@@ -1022,6 +1042,16 @@ def test_expand_recovery_reports_clean_when_every_handle_resolved(tmp_path, monk
     _write_signals(tmp_path, hits=12, misses=0)
     c = _check_expand_recovery()
     assert c.status == OK and "0 unrecoverable" in c.detail
+
+
+def test_misses_older_than_a_week_no_longer_warn(tmp_path, monkeypatch):
+    """The signal file is never trimmed: one bad day must not warn for ever."""
+    monkeypatch.setenv("DISTIL_HOME", str(tmp_path))
+    from distil.doctor import OK, _check_expand_recovery
+
+    _write_signals(tmp_path, hits=12, misses=9, age_s=8 * 86400)
+    c = _check_expand_recovery()
+    assert c.status == OK and "12 recovered" in c.detail
 
 
 def test_a_rare_miss_warns_but_a_sustained_rate_fails(tmp_path, monkeypatch):

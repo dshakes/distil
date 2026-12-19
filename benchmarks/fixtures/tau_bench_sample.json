@@ -5,6 +5,12 @@
     "reward": 1,
     "tools": [
       {
+        "name": "get_order",
+        "args": [
+          "order_id"
+        ]
+      },
+      {
         "name": "issue_refund",
         "args": [
           "order_id"
@@ -75,6 +81,12 @@
     "title": "tau-credit-opened",
     "reward": 1,
     "tools": [
+      {
+        "name": "get_order",
+        "args": [
+          "order_id"
+        ]
+      },
       {
         "name": "issue_refund",
         "args": [
@@ -147,6 +159,12 @@
     "reward": 1,
     "tools": [
       {
+        "name": "get_order",
+        "args": [
+          "order_id"
+        ]
+      },
+      {
         "name": "issue_refund",
         "args": [
           "order_id"
@@ -217,6 +235,12 @@
     "title": "tau-cancel-ok",
     "reward": 1,
     "tools": [
+      {
+        "name": "get_order",
+        "args": [
+          "order_id"
+        ]
+      },
       {
         "name": "issue_refund",
         "args": [
@@ -289,6 +313,12 @@
     "reward": 1,
     "tools": [
       {
+        "name": "get_order",
+        "args": [
+          "order_id"
+        ]
+      },
+      {
         "name": "issue_refund",
         "args": [
           "order_id"
@@ -359,6 +389,12 @@
     "title": "tau-fraud",
     "reward": 1,
     "tools": [
+      {
+        "name": "get_order",
+        "args": [
+          "order_id"
+        ]
+      },
       {
         "name": "issue_refund",
         "args": [
@@ -431,6 +467,12 @@
     "reward": 1,
     "tools": [
       {
+        "name": "get_order",
+        "args": [
+          "order_id"
+        ]
+      },
+      {
         "name": "issue_refund",
         "args": [
           "order_id"
@@ -501,6 +543,12 @@
     "title": "tau-credit-opened2",
     "reward": 1,
     "tools": [
+      {
+        "name": "get_order",
+        "args": [
+          "order_id"
+        ]
+      },
       {
         "name": "issue_refund",
         "args": [
@@ -573,6 +621,12 @@
     "reward": 1,
     "tools": [
       {
+        "name": "get_order",
+        "args": [
+          "order_id"
+        ]
+      },
+      {
         "name": "issue_refund",
         "args": [
           "order_id"
@@ -643,6 +697,12 @@
     "title": "tau-fraud2",
     "reward": 0,
     "tools": [
+      {
+        "name": "get_order",
+        "args": [
+          "order_id"
+        ]
+      },
       {
         "name": "issue_refund",
         "args": [
@@ -715,6 +775,12 @@
     "reward": 1,
     "tools": [
       {
+        "name": "get_order",
+        "args": [
+          "order_id"
+        ]
+      },
+      {
         "name": "issue_refund",
         "args": [
           "order_id"
@@ -785,6 +851,12 @@
     "title": "tau-refund-ok3",
     "reward": 1,
     "tools": [
+      {
+        "name": "get_order",
+        "args": [
+          "order_id"
+        ]
+      },
       {
         "name": "issue_refund",
         "args": [

@@ -376,15 +376,20 @@ def _check_expand_recovery() -> Check:
     the request still returns 200, and nothing else in the pipeline notices. That is
     the one failure class this architecture is uniquely exposed to, so it gets its own
     check rather than being inferred from a savings number that already looks fine.
+
+    Last 7 days only: the file is append-only and never trimmed, so an all-time count
+    kept warning about one bad day months after the store had stopped missing.
     """
     import json as _json
     import os as _os
+    import time as _time
     from pathlib import Path as _Path
 
     sig = _Path(_os.environ.get("DISTIL_HOME", str(_Path.home() / ".distil")))
     sig = sig / "expand-signals.jsonl"
     if not sig.exists():
         return Check("expand recovery", INFO, "no expand activity yet — nothing to verify")
+    since = _time.time() - 7 * 86400
     hits = misses = 0
     try:
         for line in sig.read_text(encoding="utf-8").splitlines():
@@ -393,7 +398,9 @@ def _check_expand_recovery() -> Check:
                 continue
             try:
                 rec = _json.loads(line)
-            except _json.JSONDecodeError:
+                if float(rec.get("ts") or 0) < since:
+                    continue
+            except (ValueError, TypeError, AttributeError):
                 continue  # a torn final line must not fail the check
             if rec.get("miss"):
                 misses += 1
@@ -403,9 +410,9 @@ def _check_expand_recovery() -> Check:
         return Check("expand recovery", WARN, f"could not read expand signals — {exc}")
     total = hits + misses
     if total == 0:
-        return Check("expand recovery", INFO, "no expand activity yet — nothing to verify")
+        return Check("expand recovery", INFO, "no expand activity in the last 7 days")
     if misses == 0:
-        return Check("expand recovery", OK, f"{hits} recovered, 0 unrecoverable")
+        return Check("expand recovery", OK, f"{hits} recovered, 0 unrecoverable (7d)")
     pct = 100.0 * misses / total
     return Check(
         "expand recovery",
@@ -413,7 +420,7 @@ def _check_expand_recovery() -> Check:
         # a sustained rate means the store is too small for the workload and the
         # digest tier is quietly lossy.
         FAIL if pct >= 25 else WARN,
-        f"{misses} of {total} expand requests could not be recovered ({pct:.0f}%)",
+        f"{misses} of {total} expand requests could not be recovered ({pct:.0f}%, 7d)",
         "raise DISTIL_RESTORE_CAP (default 5000) or DISTIL_RESTORE_TTL_DAYS (default 14) — "
         "the saving was booked but the original was gone when the agent asked for it",
     )
@@ -696,6 +703,7 @@ def _check_pricing_catalog() -> Check:
 
     path = ledger.default_path()
     unknown: set[str] = set()
+    tiered: set[str] = set()
     try:
         for line in path.read_text(encoding="utf-8").splitlines():
             if not line.strip():
@@ -703,7 +711,8 @@ def _check_pricing_catalog() -> Check:
             model = json.loads(line).get("model", "")
             base = model.replace(" (unpriced)", "")
             if pricing.resolve(base) is None:
-                unknown.add(base)
+                # ponytail: substring match on the dated id; a real resolver if TIERED grows
+                (tiered if any(k in base for k in pricing.TIERED) else unknown).add(base)
     except OSError:
         return Check("pricing", OK, f"catalog covers {len(pricing.CATALOG)} model ids")
     if unknown:
@@ -712,6 +721,15 @@ def _check_pricing_catalog() -> Check:
             WARN,
             f"ledger contains unpriced models: {', '.join(sorted(unknown)[:4])}",
             "their savings show as $0 — update distil (or the catalog) to price them",
+        )
+    if tiered:
+        # Known, and left at $0 on purpose: not something an update fixes, so not a warning.
+        return Check(
+            "pricing",
+            INFO,
+            f"savings on {', '.join(sorted(tiered)[:4])} are counted in tokens, not dollars",
+            "its long-prompt price tier applies per request and a ledger row spans a whole "
+            "run, so distil records $0 rather than guess",
         )
     return Check("pricing", OK, f"all recorded models priced ({len(pricing.CATALOG)} in catalog)")
 
