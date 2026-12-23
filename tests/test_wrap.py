@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 
 import pytest
@@ -84,6 +85,29 @@ def test_wrap_runs_child_through_proxy_and_records_savings(tmp_path, monkeypatch
 def test_wrap_missing_command_returns_127():
     code = proxy.wrap_run(["distil-no-such-binary-xyz"], record=False)
     assert code == 127
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privilege on Windows")
+def test_wrap_missing_agent_fails_before_anything_starts(tmp_path, monkeypatch, capsys):
+    """2026-12-22: ``claude``'s own install vanished (dangling ~/.local/bin/claude).
+    wrap booted a proxy worker, wrote a session, then said only "distil wrap: command
+    not found: claude" — which read as distil being broken. It must start nothing and
+    name the real culprit."""
+    home = tmp_path / "home"
+    monkeypatch.setenv("DISTIL_HOME", str(home))
+    monkeypatch.delenv("DISTIL_SESSION", raising=False)
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    (bindir / "claude").symlink_to(tmp_path / "versions" / "2.1.355")  # target is gone
+    monkeypatch.setenv("PATH", str(bindir))
+
+    assert proxy.wrap_run(["claude", "--continue"]) == 127
+
+    err = capsys.readouterr().err
+    assert "broken link" in err and "2.1.355" in err
+    assert "not distil" in err
+    assert not (home / "sessions").exists()  # no session, no worker, no A/B row
+    assert "DISTIL_SESSION" not in os.environ
 
 
 def test_wrap_propagates_child_exit_code(tmp_path):
@@ -309,3 +333,53 @@ def test_wrap_breadcrumbs_sighup_group_kill(tmp_path):
     assert exits, os.listdir(sessions)
     with open(os.path.join(sessions, exits[0]), encoding="utf-8") as f:
         assert "wrap received SIGHUP" in f.read()
+
+
+def _wrap_ns(command):
+    from distil.cli import build_parser
+
+    return build_parser().parse_args(["wrap", "--", *command])
+
+
+def test_cmd_wrap_runs_the_agent_directly_when_distil_fails_before_launch(monkeypatch, capsys):
+    """distil breaking must not block the agent: unproxied beats not at all."""
+    from distil import cli
+
+    def boom(*a, **k):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(proxy, "wrap_run", boom)
+    monkeypatch.setattr(proxy, "_child_launched", False)
+    ran: list = []
+    monkeypatch.setattr(os, "execvp", lambda f, argv: ran.append((f, argv)))
+    monkeypatch.setattr("subprocess.call", lambda argv: ran.append((argv[0], argv)) or 0)
+
+    cli.cmd_wrap(_wrap_ns([sys.executable, "-c", "pass"]))
+
+    assert ran == [(sys.executable, [sys.executable, "-c", "pass"])]
+    assert "without compression" in capsys.readouterr().err
+
+
+def test_cmd_wrap_never_reruns_an_agent_that_already_launched(monkeypatch):
+    from distil import cli
+
+    def boom(*a, **k):
+        proxy._child_launched = True
+        raise RuntimeError("post-session bookkeeping failed")
+
+    monkeypatch.setattr(proxy, "wrap_run", boom)
+    monkeypatch.setattr(proxy, "_child_launched", False)
+    monkeypatch.setattr(os, "execvp", lambda *a: pytest.fail("agent was run a second time"))
+    monkeypatch.setattr("subprocess.call", lambda *a: pytest.fail("agent was run a second time"))
+
+    with pytest.raises(RuntimeError):
+        cli.cmd_wrap(_wrap_ns([sys.executable, "-c", "pass"]))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="exec-format errors are POSIX")
+def test_wrap_reports_an_unrunnable_agent_without_a_traceback(tmp_path, capsys):
+    bad = tmp_path / "agent"
+    bad.write_bytes(b"\x00\x01not a program\n")
+    bad.chmod(0o755)
+    assert proxy.wrap_run([str(bad)], record=False) == 126
+    assert "cannot start" in capsys.readouterr().err

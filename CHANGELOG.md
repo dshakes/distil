@@ -7,6 +7,23 @@ Entries are short Added/Changed/Fixed bullets; long-form write-ups live on the b
 
 ## [Unreleased]
 
+### Fixed
+- **A missing agent is no longer reported as a distil failure.** When the agent's own install
+  was gone (for example `~/.local/bin/claude` pointing at a deleted version), `distil wrap`
+  started its proxy, wrote a session, and then printed `distil wrap: command not found: claude`.
+  It now checks before starting anything, names the broken link and its missing target, and
+  says the agent needs reinstalling. No proxy, session or A/B row is created.
+- **distil failing to start no longer stops the agent.** An unexpected error before the agent
+  launched (an unwritable `~/.distil`, a port that will not bind, a half-removed install) used
+  to exit with an error. The command now runs directly, without compression, after one line
+  saying so. An error after the agent has run is still raised and the agent is never run twice.
+- **The shell wiring survives a distil that is installed but cannot start.** If the interpreter
+  behind `distil` is gone (a Python upgrade under a pipx or Homebrew install), the `claude`
+  function now runs the real binary instead of failing with "bad interpreter". bash, zsh and sh;
+  re-run `distil onboard` to pick up the new function. fish and PowerShell are unchanged.
+- An agent binary that exists but cannot be executed now gets a one-line message and exit code
+  126 instead of a traceback.
+
 ## [1.60.3] — 2026-12-19 — background sessions keep their proxy
 
 ### Fixed

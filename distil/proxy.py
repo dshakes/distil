@@ -2510,6 +2510,38 @@ def _replay_session_log(fh: Any, pos: int, seen: set[bytes]) -> int:
         return pos
 
 
+#: True once :func:`wrap_run` has handed off to the agent. ``cmd_wrap`` reads it to tell
+#: "distil failed before the agent ran" (run the agent unproxied) from "failed after"
+#: (never run it twice).
+_child_launched = False
+
+
+def _missing_command(command: list[str]) -> str | None:
+    """Why *command* cannot be started, or ``None`` when it can.
+
+    Asked BEFORE the proxy, worker and session exist. On 2026-12-22 the agent's own
+    install had vanished (``~/.local/bin/claude`` pointed at a deleted version); wrap
+    booted everything, then reported "distil wrap: command not found: claude", which
+    reads as distil being broken and got distil uninstalled. Name the real culprit.
+    """
+    import shutil
+
+    name = command[0]
+    if shutil.which(name):
+        return None
+    msg = f"distil wrap: cannot start `{name}`: it is not on your PATH (or is not executable)."
+    for p in (
+        [name] if os.path.dirname(name) else [os.path.join(d, name) for d in os.get_exec_path()]
+    ):
+        if os.path.islink(p) and not os.path.exists(p):
+            msg += f"\n  {p} is a broken link → {os.path.realpath(p)} (missing)"
+            break
+    return (
+        f"{msg}\n  This is {name}'s own install, not distil: nothing was started or proxied. "
+        f"Reinstall {name}, then run it again."
+    )
+
+
 def wrap_run(
     command: list[str],
     *,
@@ -2555,6 +2587,13 @@ def wrap_run(
 
     # Capture session start time before any setup so proof-ledger duration is accurate.
     _start_ts = time.time()
+
+    global _child_launched
+    _child_launched = False
+    missing = _missing_command(command)
+    if missing:
+        print(missing, file=sys.stderr)
+        return 127
 
     # One stable id for THIS wrap invocation, exported so BOTH the in-process
     # proxy (which tags every ledger record) and the wrapped agent — plus the
@@ -2921,6 +2960,7 @@ def wrap_run(
                 _child_fds = _held
             except (OSError, ValueError):
                 _child_fds = None  # a closed stdout/stderr: run as before, never lose the session
+        _child_launched = True
         proc_holder[0] = proc = subprocess.Popen(
             [*command[:1], *config_argv, *command[1:]]
             if isinstance(config_argv, config_wrap.LeadingArgs)
@@ -2933,6 +2973,12 @@ def wrap_run(
     except FileNotFoundError:
         print(f"distil wrap: command not found: {command[0]}", file=sys.stderr)
         code = 127
+    except OSError as exc:
+        # On PATH and executable a moment ago, yet the OS refuses to run it: a
+        # truncated or wrong-architecture binary, or a permission lost since the
+        # pre-check. The shell's own code for "found but cannot execute" is 126.
+        print(f"distil wrap: cannot start `{command[0]}`: {exc}", file=sys.stderr)
+        code = 126
     except KeyboardInterrupt:
         code = 130  # SIGTERM, translated by _install_sigterm_flush (child already terminated)
     finally:

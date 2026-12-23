@@ -3760,6 +3760,43 @@ def _warn_if_env_ignored(cmd_name: str, command: list[str]) -> None:
 
 
 def cmd_wrap(args: argparse.Namespace) -> int:
+    """Transparently wrap a command — and if distil itself breaks first, just run it.
+
+    A compression proxy must never be the reason an agent will not start. Any
+    unexpected failure BEFORE the agent launched (unwritable ``~/.distil``, a port
+    that will not bind, a half-removed install) is reported in one line and the
+    command runs directly, unproxied. A failure after launch propagates: the agent
+    already ran and must not run twice. Deliberate refusals return codes, not raise.
+    """
+    try:
+        return _cmd_wrap(args)
+    except Exception as exc:  # noqa: BLE001 — fail open: the agent matters more than the proxy
+        import os as _os
+
+        command = list(getattr(args, "command", None) or [])
+        if command[:1] == ["--"]:
+            command = command[1:]
+        launched = getattr(sys.modules.get("distil.proxy"), "_child_launched", False)
+        if launched or not command:
+            raise
+        print(
+            f"distil wrap: distil could not start ({type(exc).__name__}: {exc}); "
+            f"running `{command[0]}` directly, without compression",
+            file=sys.stderr,
+            flush=True,
+        )
+        try:
+            if sys.platform == "win32":  # exec on Windows detaches from the console
+                import subprocess
+
+                return subprocess.call(command)
+            _os.execvp(command[0], command)
+        except OSError as run_exc:
+            print(f"distil wrap: cannot start `{command[0]}`: {run_exc}", file=sys.stderr)
+        return 127
+
+
+def _cmd_wrap(args: argparse.Namespace) -> int:
     """Transparently wrap a command: spawn the proxy, point its env at it, run it."""
     import os as _os
 

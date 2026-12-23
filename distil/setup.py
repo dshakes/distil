@@ -725,10 +725,20 @@ def alias_body(agent: str, mode: str, *, shell: str | None = None) -> str:
     # every other tool down with it. Expansion happens as each line is read, so
     # an unalias on the preceding line is in effect by the time this one parses.
     # `|| true` keeps `set -e` rc files alive when there was no alias to remove.
+    #
+    # Second fallback: distil is on PATH but cannot start (a Python upgrade removed
+    # the interpreter its venv points at). The shell answers 126/127 and the agent
+    # never ran. Only then is `distil --version` asked — nothing extra on the happy
+    # path — and only if THAT fails too does the real binary run. A 126/127 from a
+    # session under a working distil is the agent's own exit code and is returned,
+    # never re-run.
     definition = (
         f"{agent}() {{ if command -v distil >/dev/null 2>&1; "
-        f'then distil wrap --{mode} -- {agent} "$@"; '
-        f'else command {agent} "$@"; fi; }}'
+        f'then distil wrap --{mode} -- {agent} "$@"; _distil_rc=$?; '
+        'if [ "$_distil_rc" -ne 126 ] && [ "$_distil_rc" -ne 127 ] '
+        "|| distil --version >/dev/null 2>&1; "
+        'then return "$_distil_rc"; fi; fi; '
+        f'command {agent} "$@"; }}'
     )
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", agent):
         # POSIX allows only [A-Za-z_][A-Za-z0-9_]* in a function name. bash and zsh

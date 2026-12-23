@@ -1547,6 +1547,9 @@ def test_the_in_lock_recheck_can_actually_stop_the_wrap(tmp_path, monkeypatch, c
     monkeypatch.setattr("distil.config_wrap.restore_stale_backups", lambda *a: None)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     monkeypatch.setenv("DISTIL_HOME", str(tmp_path / "home"))
+    # `crush` is not installed on a test machine; the pre-launch check would stop the
+    # wrap with 127 before it ever reached the lock this test is about.
+    monkeypatch.setattr("distil.proxy._missing_command", lambda command: None)
 
     def never(*a, **kw):
         raise AssertionError("the refused wrap launched a child anyway")
