@@ -7,6 +7,8 @@ Entries are short Added/Changed/Fixed bullets; long-form write-ups live on the b
 
 ## [Unreleased]
 
+## [1.60.4] — 2026-12-23 — distil never stops your agent from starting
+
 ### Fixed
 - **A missing agent is no longer reported as a distil failure.** When the agent's own install
   was gone (for example `~/.local/bin/claude` pointing at a deleted version), `distil wrap`

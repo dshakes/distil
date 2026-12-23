@@ -98,6 +98,11 @@
 
 <section class="changelog-entry">
 <h2 id="vUnreleased">Unreleased</h2>
+
+</section>
+
+<section class="changelog-entry">
+<h2 id="v1-60-4">1.60.4 — 2026-12-23 — distil never stops your agent from starting</h2>
 <h3>Fixed</h3>
 <ul>
 <li><strong>A missing agent is no longer reported as a distil failure.</strong> When the agent's own install was gone (for example <code>~/.local/bin/claude</code> pointing at a deleted version), <code>distil wrap</code> started its proxy, wrote a session, and then printed <code>distil wrap: command not found: claude</code>. It now checks before starting anything, names the broken link and its missing target, and says the agent needs reinstalling. No proxy, session or A/B row is created.</li>
