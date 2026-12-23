@@ -116,6 +116,43 @@ def test_wiring_does_not_recurse(shell, tmp_path) -> None:
     assert r.stdout.count("REAL-CLAUDE") == 1, "ran more than once → recursion"
 
 
+@pytest.mark.skipif(not SHELLS, reason="no POSIX shell available")
+@pytest.mark.parametrize("shell", SHELLS)
+def test_wiring_survives_a_distil_that_cannot_start(shell, tmp_path) -> None:
+    """distil is still on PATH but dead — its venv's interpreter was upgraded away.
+
+    `command -v distil` succeeds, so the uninstall fallback never fires; the shell
+    reports 126/127 for the bad interpreter and the agent never ran. Run it directly.
+    """
+    _fake_bin(tmp_path, "claude", "REAL-CLAUDE", 7)
+    broken = tmp_path / "bin" / "distil"
+    broken.write_text("#!/nonexistent/python3\n")
+    broken.chmod(0o755)
+    r = _run(
+        shell,
+        alias_body("claude", "expand", shell="zsh"),
+        "claude --continue 'two words'",
+        tmp_path,
+    )
+    assert "REAL-CLAUDE argc=2" in r.stdout, f"agent did not run: {r.stdout!r} {r.stderr!r}"
+    assert "<--continue> <two words>" in r.stdout
+    assert r.returncode == 7
+
+
+@pytest.mark.skipif(not SHELLS, reason="no POSIX shell available")
+@pytest.mark.parametrize("shell", SHELLS)
+def test_wiring_never_reruns_an_agent_under_a_healthy_distil(shell, tmp_path) -> None:
+    """Exit 127 from a session that DID run must not launch the agent a second time."""
+    _fake_bin(tmp_path, "claude", "REAL-CLAUDE", 0)
+    healthy = tmp_path / "bin" / "distil"
+    healthy.write_text('#!/bin/sh\n[ "$1" = "--version" ] && exit 0\necho DISTIL\nexit 127\n')
+    healthy.chmod(0o755)
+    r = _run(shell, alias_body("claude", "expand", shell="zsh"), "claude", tmp_path)
+    assert r.stdout.count("DISTIL") == 1
+    assert "REAL-CLAUDE" not in r.stdout, "the agent was run twice"
+    assert r.returncode == 127
+
+
 # ── the escape hatch: cleanup that outlives the package ───────────────────────
 
 

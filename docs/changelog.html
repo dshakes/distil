@@ -98,7 +98,14 @@
 
 <section class="changelog-entry">
 <h2 id="vUnreleased">Unreleased</h2>
-
+<h3>Fixed</h3>
+<ul>
+<li><strong>A missing agent is no longer reported as a distil failure.</strong> When the agent's own install was gone (for example <code>~/.local/bin/claude</code> pointing at a deleted version), <code>distil wrap</code> started its proxy, wrote a session, and then printed <code>distil wrap: command not found: claude</code>. It now checks before starting anything, names the broken link and its missing target, and says the agent needs reinstalling. No proxy, session or A/B row is created.</li>
+<li><strong>distil failing to start no longer stops the agent.</strong> An unexpected error before the agent launched (an unwritable <code>~/.distil</code>, a port that will not bind, a half-removed install) used to exit with an error. The command now runs directly, without compression, after one line saying so. An error after the agent has run is still raised and the agent is never run twice.</li>
+<li><strong>The shell wiring survives a distil that is installed but cannot start.</strong> If the interpreter behind <code>distil</code> is gone (a Python upgrade under a pipx or Homebrew install), the <code>claude</code> function now runs the real binary instead of failing with "bad interpreter". This covers bash, zsh, sh, fish and PowerShell. The fish and PowerShell functions are now run in real shells by the test suite; before this they were only checked as text.</li>
+<li><strong>Existing installs get the new function without re-running <code>distil onboard</code>.</strong> The next <code>distil wrap</code> rewrites the function inside distil's own marked block in your shell rc file, keeps your agent and mode, saves a <code>.bak</code>, and says so in one line. Nothing outside the marked block is touched, and the always-on block is left alone.</li>
+<li>An agent binary that exists but cannot be executed now gets a one-line message and exit code 126 instead of a traceback.</li>
+</ul>
 </section>
 
 <section class="changelog-entry">
