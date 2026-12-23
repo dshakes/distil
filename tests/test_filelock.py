@@ -302,3 +302,35 @@ def test_replace_retrying_is_a_bare_call_on_posix(monkeypatch, tmp_path):
 
     assert calls == [1], "POSIX must make exactly one replace call, with no retry loop"
     assert dst.read_bytes() == b"new bytes"
+
+
+def test_win_retry_rides_out_a_transient_open_failure(monkeypatch):
+    """A just-created file briefly held by another handle fails ``open`` with WinError 32.
+    Unretried, the lock sidecar fell open (forked receipt chain) or an append was dropped."""
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(_filelock, "_WIN_REPLACE_DELAY", 0)
+    calls: list[int] = []
+
+    def flaky() -> str:
+        calls.append(1)
+        if len(calls) < 3:
+            exc = PermissionError(13, "sharing violation")
+            exc.winerror = 32
+            raise exc
+        return "opened"
+
+    assert _filelock.win_retry(flaky) == "opened"
+    assert len(calls) == 3
+
+
+def test_win_retry_is_a_single_call_off_windows(monkeypatch):
+    if sys.platform == "win32":
+        pytest.skip("asserts the POSIX branch")
+
+    def boom() -> None:
+        exc = PermissionError(13, "denied")
+        exc.winerror = 32
+        raise exc
+
+    with pytest.raises(PermissionError):
+        _filelock.win_retry(boom)

@@ -31,7 +31,9 @@ import os
 import sys
 import time
 from pathlib import Path
-from typing import BinaryIO, Iterator
+from typing import BinaryIO, Callable, Iterator, TypeVar
+
+_T = TypeVar("_T")
 
 
 # Transient Windows failures of a replace onto a contended path: ERROR_ACCESS_DENIED (5)
@@ -69,13 +71,26 @@ def replace_retrying(src: Path, dst: Path) -> None:
     ponytail: fixed delay, no backoff. Two writers is the observed case and the first
     retry wins it. Make it exponential if a target ever has more than a handful.
     """
+    win_retry(lambda: os.replace(src, dst))
+
+
+def win_retry(fn: Callable[[], _T]) -> _T:
+    """Call ``fn``; on Windows only, retry the transient contention errors above.
+
+    ``replace_retrying`` is one caller. Opening a file is the other: a file created a
+    moment ago can be briefly held by another handle (a virus scanner, the indexer, a
+    sibling writer), and ``open`` then fails with the same WinError 5 / 32. For the lock
+    sidecar that meant ``locked`` fell open and two appenders forked the receipt chain;
+    for the chain file itself it meant one receipt silently dropped. Both were seen on
+    the Windows CI leg of ``test_concurrent_appends_do_not_fork_the_chain``. That the
+    cause is a transient sharing violation is inferred from those two symptoms, not
+    reproduced: no Windows machine was available when this was written.
+    """
     if sys.platform != "win32":
-        os.replace(src, dst)
-        return
+        return fn()
     for attempt in range(_WIN_REPLACE_TRIES):
         try:
-            os.replace(src, dst)
-            return
+            return fn()
         except OSError as exc:  # PermissionError is an OSError; winerror picks the class
             if (
                 getattr(exc, "winerror", None) not in _WIN_REPLACE_RETRY
@@ -83,6 +98,7 @@ def replace_retrying(src: Path, dst: Path) -> None:
             ):
                 raise
             time.sleep(_WIN_REPLACE_DELAY)
+    raise AssertionError("unreachable")  # pragma: no cover
 
 
 def _lock_path(path: Path) -> Path:
@@ -143,7 +159,7 @@ def locked(path: Path) -> Iterator[None]:
     lp = _lock_path(path)
     try:
         lp.parent.mkdir(parents=True, exist_ok=True)
-        fh = open(lp, "a+b")  # noqa: SIM115 — closed in the finally below
+        fh = win_retry(lambda: open(lp, "a+b"))  # closed in the finally below
     except OSError:
         yield
         return

@@ -7,6 +7,13 @@ Entries are short Added/Changed/Fixed bullets; long-form write-ups live on the b
 
 ## [Unreleased]
 
+### Fixed
+- **Windows: a briefly-held file no longer forks the receipt chain or drops a receipt.** Opening
+  the lock sidecar or the chain file could fail for a few milliseconds when another handle
+  held it (WinError 5 / 32). The lock then fell open, or the append was skipped. Both opens
+  now retry for about 45 ms, the same way the atomic replace already did. The cause is
+  inferred from two Windows CI failures and was not reproduced on a Windows machine.
+
 ## [1.60.4] — 2026-12-23 — distil never stops your agent from starting
 
 ### Fixed
