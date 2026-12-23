@@ -706,16 +706,30 @@ def alias_body(agent: str, mode: str, *, shell: str | None = None) -> str:
         )
     sh = shell if shell is not None else ("powershell" if _is_windows() else "")
     if sh == "powershell":
+        # Health check FIRST here, unlike the POSIX body below. A distil that cannot
+        # start does not come back as 126/127 in PowerShell: on Unix the call throws,
+        # and on Windows pip's launcher exits 1 — indistinguishable from an agent that
+        # ran and failed. So ask `distil --version` up front, inside try/catch, and
+        # only wrap when it answers.
         return (
-            f"function {agent} {{ if (Get-Command distil -ErrorAction SilentlyContinue) "
-            f"{{ distil wrap --{mode} -- {agent} @args }} else "
+            f"function {agent} {{ $distilOk = $false; "
+            "if (Get-Command distil -ErrorAction SilentlyContinue) "
+            "{ try { $null = & distil --version 2>$null; $distilOk = ($LASTEXITCODE -eq 0) } "
+            "catch { $distilOk = $false } }; "
+            f"if ($distilOk) {{ distil wrap --{mode} -- {agent} @args }} else "
             f"{{ & (Get-Command {agent} -CommandType Application | "
             "Select-Object -First 1).Source @args } }"
         )
     if sh == "fish":
+        # Same two fallbacks as the POSIX body below (fish also reports a missing
+        # interpreter as 127): only a 126/127 with `distil --version` failing too
+        # reaches the real binary.
         return (
             f"function {agent}; if command -q distil; distil wrap --{mode} -- {agent} $argv; "
-            f"else; command {agent} $argv; end; end"
+            "set -l _distil_rc $status; "
+            "if test $_distil_rc -ne 126 -a $_distil_rc -ne 127; "
+            "or distil --version >/dev/null 2>&1; return $_distil_rc; end; end; "
+            f"command {agent} $argv; end"
         )
     # `unalias` first, on its own line, and it is load-bearing. bash and zsh
     # alias-expand a word BEFORE the `()` when reading a function definition, so
@@ -810,6 +824,36 @@ def write_managed(rc: Path, body: str) -> tuple[str, str]:
     sep = "" if (not text or text.endswith("\n")) else "\n"
     _atomic_write(rc, text + sep + "\n" + block)
     return ("ok", f"configured the distil default in {rc}")
+
+
+def refresh_managed(rc: Path, shell: str) -> str | None:
+    """Bring an out-of-date agent function in distil's managed block up to date.
+
+    The function an older distil wrote stays in the rc file until `distil onboard` is
+    run again, which nobody does — so a fix to it (the fallback when distil cannot
+    start) would never reach the machines that need it. Returns the agent name when
+    the block was rewritten, else ``None``.
+
+    Touches only a block between distil's own markers that holds an agent function,
+    keeps its agent and mode, and leaves a ``.bak`` (via :func:`write_managed`). A
+    file with no block, the always-on env block, and anything the user wrote
+    themselves are left exactly as they are.
+    """
+    import re
+
+    try:
+        text = rc.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    block = re.search(re.escape(_MARK_START) + r"\n(.*?)\n" + re.escape(_MARK_END), text, re.S)
+    wrap = re.search(r"distil wrap --([a-z-]+) -- (\S+) ", block.group(1)) if block else None
+    if block is None or wrap is None:
+        return None
+    mode, agent = wrap.groups()
+    body = alias_body(agent, mode, shell=shell)
+    if body == block.group(1):
+        return None
+    return agent if write_managed(rc, body)[0] == "updated" else None
 
 
 def remove_managed(rc: Path) -> tuple[str, str]:

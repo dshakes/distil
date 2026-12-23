@@ -547,3 +547,48 @@ class TestManagedSettingsPath:
         monkeypatch.setattr(setup.Path, "is_dir", lambda self: False)
         path = _managed_settings_path()
         assert path.as_posix() == "/etc/claude-code/managed-settings.json"
+
+
+# ── self-heal: an older distil's agent function is brought up to date ─────────
+
+_OLD_1_60_BODY = (
+    "unalias claude 2>/dev/null || true\n"
+    "claude() { if command -v distil >/dev/null 2>&1; then distil wrap --expand -- claude "
+    '"$@"; else command claude "$@"; fi; }'
+)
+
+
+def test_refresh_managed_rewrites_only_an_outdated_agent_function(tmp_path) -> None:
+    from distil import setup
+
+    rc = tmp_path / ".zshrc"
+    rc.write_text("export MINE=1\n")
+    setup.write_managed(rc, _OLD_1_60_BODY)
+    rc.write_text(rc.read_text() + "export ALSO_MINE=2\n")
+
+    assert setup.refresh_managed(rc, "zsh") == "claude"
+
+    text = rc.read_text()
+    assert setup.alias_body("claude", "expand", shell="zsh") in text  # same agent, same mode
+    assert _OLD_1_60_BODY not in text
+    assert text.startswith("export MINE=1\n") and text.endswith("export ALSO_MINE=2\n")
+    assert _OLD_1_60_BODY in rc.with_name(".zshrc.bak").read_text()  # the way back
+    assert setup.refresh_managed(rc, "zsh") is None  # current: nothing to do, no rewrite
+
+
+def test_refresh_managed_leaves_everything_else_alone(tmp_path) -> None:
+    from distil import setup
+
+    missing = tmp_path / "nope"
+    assert setup.refresh_managed(missing, "zsh") is None and not missing.exists()
+
+    plain = tmp_path / ".zshrc"
+    plain.write_text("alias claude='distil wrap -- claude'\n")  # the user's own, unmarked
+    assert setup.refresh_managed(plain, "zsh") is None
+    assert plain.read_text() == "alias claude='distil wrap -- claude'\n"
+
+    always_on = tmp_path / ".bashrc"  # the env-var block is not an agent function
+    setup.write_managed(always_on, setup.env_body(8788, shell="bash"))
+    before = always_on.read_text()
+    assert setup.refresh_managed(always_on, "bash") is None
+    assert always_on.read_text() == before

@@ -3818,6 +3818,23 @@ def _cmd_wrap(args: argparse.Namespace) -> int:
         print("distil wrap: nothing to run — usage: distil wrap [opts] -- <command> [args...]")
         return 2
 
+    # One-time self-heal of the shell function an older distil left in the rc file
+    # (setup.refresh_managed). Never allowed to get in the way of the launch.
+    try:
+        from .setup import detect_shell, refresh_managed
+
+        _sh, _rc = detect_shell()
+        _healed = refresh_managed(_rc, _sh)
+        if _healed:
+            print(
+                f"distil: updated its `{_healed}` shell function in {_rc} — it now runs "
+                f"{_healed} directly if distil ever cannot start. Backup: {_rc}.bak. "
+                "Applies to new shells.",
+                file=sys.stderr,
+            )
+    except Exception:  # noqa: BLE001 — a tidy-up must never block the agent
+        pass
+
     # Per-agent preset: key off argv[0] basename so `distil wrap -- claude` just works.
     # Explicit --env-var / --upstream always win; preset only fires when they are absent
     # (None = not given on the CLI, as opposed to the parser's old hardcoded defaults).
