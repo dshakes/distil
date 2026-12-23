@@ -80,10 +80,15 @@ def _run(shell: str, kind: str, cmd: str, tmp_path) -> subprocess.CompletedProce
 
 
 SHELLS = [(p, "fish") for p in FISH] + [(p, "powershell") for p in PWSH]
-pytestmark = pytest.mark.skipif(not SHELLS, reason="neither fish nor PowerShell is installed")
 each_shell = pytest.mark.parametrize(
     ("shell", "kind"), SHELLS, ids=[os.path.basename(p) for p, _ in SHELLS]
 )
+
+
+@pytest.mark.skipif(not WIN, reason="only Windows is guaranteed to ship a PowerShell")
+def test_windows_never_skips_the_powershell_cases() -> None:
+    """An empty shell list skips every case below; on Windows that must be a failure."""
+    assert PWSH, "no PowerShell found on Windows: the wiring tests would all skip"
 
 
 @each_shell

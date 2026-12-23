@@ -36,8 +36,27 @@ jobs:
             --extra dev --extra live --extra async --extra otel --extra oidc --extra image \
             -o requirements-audit.txt
           cat requirements-audit.txt
+      # ONE advisory is ignored, by id, and only while it cannot be acted on:
+      # CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) is in PIL.ImageMath and affects every
+      # pillow release including the newest, so there is no version to move to.
+      # distil imports PIL.Image only (compress/vision_scale.py: open + resize) and
+      # never ImageMath. Every other advisory still fails this step.
       - name: pip-audit
-        run: uvx pip-audit@2.10.1 --requirement requirements-audit.txt
+        run: uvx pip-audit@2.10.1 --requirement requirements-audit.txt --ignore-vuln CVE-2026-137940
+      # The ignore expires itself: the day a fixed pillow is published this step
+      # goes red, and the fix is to raise the Pillow floor in pyproject.toml and
+      # delete both the --ignore-vuln above and this step.
+      - name: The pillow ignore is still unavoidable
+        run: |
+          uvx pip-audit@2.10.1 --requirement requirements-audit.txt --format json > audit.json || true
+          python3 - <<'PY'
+          import json, sys
+          fixes = [f for d in json.load(open("audit.json"))["dependencies"]
+                   for v in d.get("vulns", []) if v["id"] == "CVE-2026-137940"
+                   for f in v["fix_versions"]]
+          if fixes:
+              sys.exit(f"pillow {fixes} fixes CVE-2026-137940: upgrade and remove the --ignore-vuln")
+          PY
 
   gitleaks:
     runs-on: ubuntu-latest
